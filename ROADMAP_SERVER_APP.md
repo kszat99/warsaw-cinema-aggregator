@@ -1194,3 +1194,16 @@ optimization. Lint, typing and secret scan passed. Enabled collection now covers
 13 venues, automatically refreshed as 26 cinema/date scopes by the regular timer.
 Next scheduled historical windows begin around 15:00 today. Final cutoff remains
 an experiment; unavailable-before-start alone does not prove sold-out status.
+
+
+Kultura follow-up (October 2): Obcy succeeded at 14:43 but the reused Default.aspx
+handshake returned explicit sales-unavailable at T-30/T-15/T-5. At 15:15 the direct
+OrderTickets.aspx GET still exposed a valid 230/4/234 seat map from a fresh client.
+This invalidates interpreting these alerts as a confirmed sales cutoff. Corrected
+Kultura to use direct GET of its numeric event seat page, without the Novekino
+Default.aspx handshake or POST. Strict TLS, origin restrictions, map validation,
+provider queue and sanitized failure evidence remain enabled. Earlier snapshots
+remain missing; only a later scheduled successful observation may resolve the
+incident. Regression asserts Kultura makes GET directly and never visits Default.
+38 focused tests, lint and typing passed. Continue original cutoff experiment
+using the corrected booking flow before deciding on final observation offsets.

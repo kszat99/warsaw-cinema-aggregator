@@ -190,6 +190,25 @@ def probe(
     try:
         if origin not in ORIGINS or not re.fullmatch(r"[0-9]{1,12}", event):
             raise ValueError("Invalid event")
+        if origin == KULTURA_ORIGIN:
+            # Kultura's Default.aspx can reject an event while its direct seat
+            # page still works. No handshake POST is needed on this host.
+            phase = "seat_map"
+            last_response = request(
+                client,
+                "GET",
+                origin
+                + "/MSI/OrderTickets.aspx?"
+                + urlencode(dict(event_id=event, typetran="0")),
+                finish_before_ms=finish_before_ms,
+                origin=origin,
+            )
+            result["http_status"] = last_response.status_code
+            check_sales_message(last_response)
+            result.update(parse(last_response))
+            result["diagnostics"] = result.get("diagnostics") or {}
+            result["diagnostics"]["booking_flow"] = "direct_order_page"
+            return result
         day = datetime.fromtimestamp(start_ms / 1000, ZoneInfo("Europe/Warsaw")).date()
         repertoire = (
             origin
