@@ -1148,3 +1148,11 @@ Unavailable means provider-unavailable, not proven purchased tickets.
 Validation: full existing suite plus Kultura origin/handshake, scheduling and
 server repertoire deduplication tests; lint, typing and secret scan.
 Next: verify deployed observations and observe a full day before finalizing cutoff.
+
+Deployment verified on VPS: release `302ec45`; worker active with a fresh heartbeat.
+Scoped initial refresh completed with 2/2 accepted dates. SQLite contains one
+successful diagnostic observation (Obcy: 231/3/234) and 131 scheduled pending
+windows at 14:44 Warsaw; the first automatic windows are due around 14:45 today.
+All 248 tests passed, lint and mypy passed, secret scan found zero findings.
+The next regular full refresh automatically includes all 12 enabled venues
+(24 cinema/date scopes). No legacy site deployment or SSH policy changes.
