@@ -1183,3 +1183,14 @@ Verified HER DOCS October 4 at 17:00 (event 986621): 371 available, 24 unavailab
 395 total. Kura small hall October 2 at 18:00 (998200): booking option displayed,
 seat inventory unknown. Next: deploy, seed both dates, verify saved observations
 and observe cutoff/availability behavior before changing timers.
+
+Deployment verified: VPS release `aa62ff3`, worker heartbeat fresh. Initial scoped
+refresh accepted 2/2 dates with four distinct screenings each. At 14:57 Warsaw,
+74 future scheduled windows and one saved successful booking-only diagnostic
+(Kura small hall) were present. Numbered event 986621 was independently verified
+from the VPS at 371/24/395; this manual probe is not a scheduled SQLite snapshot.
+All 264 tests passed; health changes additionally rechecked after the linear-count
+optimization. Lint, typing and secret scan passed. Enabled collection now covers
+13 venues, automatically refreshed as 26 cinema/date scopes by the regular timer.
+Next scheduled historical windows begin around 15:00 today. Final cutoff remains
+an experiment; unavailable-before-start alone does not prove sold-out status.
