@@ -8,6 +8,20 @@ from test_seat_pilot import NOW, engine  # noqa: F401
 import pytest
 
 
+def test_booking_only_recovery_resolves_transport_without_fake_counts(engine, tmp_path):
+    from cinema_agg.server.seat_incidents import incident_message
+    plan(engine, NOW)
+    observation(engine, NOW, 'network_error')
+    observation(engine, NOW+5*MINUTE, 'availability_only')
+    data = report(tmp_path/'seats.sqlite3', NOW+6*MINUTE)
+    incident = data['seat_incidents'][0]
+    assert incident['recovery']['outcome'] == 'availability_only'
+    assert 'seat_incident_open' not in data['issues']
+    rendered = incident_message(incident)
+    assert 'seat counts are not exposed' in rendered
+    assert 'None available' not in rendered
+
+
 @pytest.mark.parametrize('cinema,provider,url,outcome', [
     ('wisla','msi_wisla','https://wisla.novekino.pl/MSI/OrderTickets.aspx?event_id=123','sales_unavailable'),
     ('atlantic','msi_atlantic','https://atlantic.novekino.pl/MSI/OrderTickets.aspx?event_id=123','sales_unavailable'),

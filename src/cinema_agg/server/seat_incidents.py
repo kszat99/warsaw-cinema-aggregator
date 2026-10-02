@@ -35,8 +35,9 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
             row["cinema_event"],
             row["starts_at_ms"],
         )
-        if row["outcome"] == "success":
-            last_success[key] = dict(row)
+        if row["outcome"] in {"success", "availability_only"}:
+            if row["outcome"] == "success":
+                last_success[key] = dict(row)
             incident = active.pop(key, None)
             if incident is not None:
                 incident["recovery"] = dict(row)
@@ -237,7 +238,9 @@ def incident_message(incident: dict[str, Any]) -> str:
                 "Later successful check: " + local_time(recovery["attempted_at_ms"]),
                 f"Seats: {recovery['available']} available / "
                 f"{recovery['unavailable']} unavailable / "
-                f"{recovery['capacity']} capacity",
+                f"{recovery['capacity']} capacity"
+                if recovery["outcome"] == "success"
+                else "Unnumbered ticket option displayed; seat counts are not exposed.",
                 (
                     "Same scheduled window recovered via retry; "
                     "failed attempt retained."

@@ -9,6 +9,20 @@ from cinema_agg.server.seat_pilot import claim, finish, plan
 from test_seat_pilot import NOW, engine  # noqa: F401
 
 
+def test_booking_only_is_not_failed_or_fake_seat_coverage(engine, tmp_path):
+    plan(engine, NOW)
+    job = claim(engine, NOW)
+    finish(engine, job, dict(outcome='availability_only', available=None,
+        unavailable=None, capacity=None, http_status=200, cooldown_ms=0), NOW+100)
+    data = report(tmp_path/'seats.sqlite3', NOW+3*MINUTE)
+    assert data['seats']['availability_only_jobs'] == 1
+    assert data['seats']['windows_finished'] == 0
+    assert data['seats']['coverage_percent'] is None
+    assert data['seat_incidents'] == []
+    assert 'seat_errors_in_window' not in data['issues']
+    assert 'Unnumbered booking observations: 1' in render(data)
+
+
 def test_missing_db_does_not_create_file(tmp_path):
     import pytest
     path = tmp_path / 'absent.sqlite3'

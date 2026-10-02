@@ -23,6 +23,8 @@ from .amondo_probe import probe as amondo_probe
 from .cinema_city_probe import presentation_id
 from .cinema_city_probe import probe as city_probe
 from .database import database_engine, require_schema
+from .elektronik_probe import booking_identity as elektronik_identity
+from .elektronik_probe import probe as elektronik_probe
 from .seat_providers import (
     CITY_CINEMAS,
     DISPATCH_GROUPS,
@@ -80,6 +82,8 @@ def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
         )
     if cinema_id in CITY_CINEMAS:
         return cinema_id, presentation_id(url)
+    if cinema_id == "elektronik":
+        return elektronik_identity(url)
     if cinema_id == "amondo":
         return amondo_identity(url)
     if cinema_id == "kinoteka":
@@ -319,6 +323,7 @@ def claim(
                 "WHEN 'msi_wisla' THEN :wisla "
                 "WHEN 'msi_atlantic' THEN :wisla "
                 "WHEN 'msi_kultura' THEN :wisla "
+                "WHEN 'bilety24_elektronik' THEN :kinoteka "
                 "WHEN 'amondo' THEN :amondo ELSE :kinoteka END"
             ),
             {
@@ -410,6 +415,14 @@ def claim(
 
 
 def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
+    if job.get("provider") == "bilety24_elektronik":
+        if (
+            job.get("cinema_id") != "elektronik"
+            or job["provider_cinema"] != "elektronik"
+        ):
+            raise ValueError("Invalid Elektronik cinema")
+        return elektronik_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
+
     if job.get("provider") == "amondo":
         if job.get("cinema_id") != "amondo" or job["provider_cinema"] != "1772":
             raise ValueError("Invalid Amondo cinema")
@@ -774,7 +787,7 @@ def main() -> None:
             if job is None:
                 print("No claimable job: check schedules, freshness or cooldown.")
                 raise SystemExit(1)
-            if execute_job(job)["outcome"] != "success":
+            if execute_job(job)["outcome"] not in {"success", "availability_only"}:
                 raise SystemExit(1)
             return
         # One task per group; each owns its HTTP client. SQLite claim enforces the

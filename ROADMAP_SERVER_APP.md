@@ -1156,3 +1156,30 @@ windows at 14:44 Warsaw; the first automatic windows are due around 14:45 today.
 All 248 tests passed, lint and mypy passed, secret scan found zero findings.
 The next regular full refresh automatically includes all 12 enabled venues
 (24 cinema/date scopes). No legacy site deployment or SSH policy changes.
+
+
+### 2026-10-02 — Elektronik numbered and unnumbered bookings
+
+Explicit provider `bilety24_elektronik` with an independent 5-second dispatch queue.
+The existing schedule adapter is reused; server-only deduplication removes duplicate
+widget rows by booking URL and start. The legacy public-site adapter is unchanged.
+Read-only GET of the approved kinoelektronik.pl booking path; no ticket selection,
+cart mutation, checkout calls or TLS bypass. Validate expected screening date/time.
+Numbered mode counts active seat objects only, ignores row labels, rejects unknown
+states/duplicate IDs, and saves available/unavailable/capacity.
+Unnumbered mode requires the event-specific enabled quantity control and booking
+page markers. Outcome `availability_only` means a ticket option is displayed;
+it does not establish remaining inventory or guarantee a purchase would succeed.
+The quantity limit (e.g. 8) is not used as remaining stock. No-map responses alone
+are not sold-out. Explicit ticket-unavailable messages are recorded separately;
+only explicit sold-out wording is marked `sold_out_confirmed` in diagnostics.
+Availability-only jobs appear separately in health and are excluded from seat-count
+coverage. A later recognized booking option can resolve a transport incident,
+without inventing numeric seat recovery. Failed responses retain sanitized text.
+Initial timings: historical -24h/-12h/-6h/-3h/-2h/-1h/-30m/-15m and -5m/0/+5m
+for cutoff investigation. Current festival events in the large hall, as well as
+small-hall screenings, use unnumbered tickets: support is event-specific.
+Verified HER DOCS October 4 at 17:00 (event 986621): 371 available, 24 unavailable,
+395 total. Kura small hall October 2 at 18:00 (998200): booking option displayed,
+seat inventory unknown. Next: deploy, seed both dates, verify saved observations
+and observe cutoff/availability behavior before changing timers.

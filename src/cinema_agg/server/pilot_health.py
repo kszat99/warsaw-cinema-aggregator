@@ -117,6 +117,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                         "j.state,j.due_at_ms,j.deadline_ms,j.source_observed_ms, "
                         "min(CASE WHEN o.outcome='success' THEN "
                         "o.attempted_at_ms END) AS success_at, "
+                        "max(CASE WHEN o.outcome='availability_only' "
+                        "THEN 1 ELSE 0 END) AS availability_only, "
                         "max(CASE WHEN o.outcome='closed' THEN 1 ELSE 0 "
                         "END) AS closed, "
                         "min(o.attempted_at_ms) AS first_attempt, "
@@ -230,7 +232,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             ]
     eligible = [j for j in jobs if j["state"] not in excluded]
     settled = [j for j in eligible if j["deadline_ms"] < now]
-    completed = sum(j["success_at"] is not None for j in settled)
+    countable = [
+        j for j in settled if not j["availability_only"] or j["success_at"] is not None
+    ]
+    availability_only_jobs = len(settled) - len(countable)
+    completed = sum(j["success_at"] is not None for j in countable)
     overdue = sum(
         j["state"] in {"pending", "running"} and j["deadline_ms"] < now
         for j in eligible
@@ -302,7 +308,14 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         k: v
         for k, v in outcomes.items()
         if k
-        not in {"success", "running", "closed", "sales_unavailable", "listing_absent"}
+        not in {
+            "success",
+            "availability_only",
+            "running",
+            "closed",
+            "sales_unavailable",
+            "listing_absent",
+        }
     }
     unresolved_missing = any(
         a["outcome"] == "screening_missing"
@@ -331,7 +344,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     for j in settled
                     if j["cinema_id"] == cid
                 ),
-                "windows_finished": sum(j["cinema_id"] == cid for j in settled),
+                "windows_finished": sum(j["cinema_id"] == cid for j in countable),
+                "availability_only_jobs": sum(
+                    j["cinema_id"] == cid and j not in countable for j in settled
+                ),
                 "closed_jobs": sum(
                     bool(j["closed"]) for j in settled if j["cinema_id"] == cid
                 ),
@@ -365,6 +381,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 and a["outcome"]
                 not in {
                     "success",
+                    "availability_only",
                     "running",
                     "closed",
                     "sales_unavailable",
@@ -395,11 +412,12 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             "due": len(eligible),
             "excluded": len(jobs) - len(eligible),
             "cutoff_skipped": sum(j["state"] == "cutoff_skipped" for j in jobs),
-            "windows_finished": len(settled),
+            "windows_finished": len(countable),
+            "availability_only_jobs": availability_only_jobs,
             "successful_jobs": completed,
             "closed_jobs": sum(bool(j["closed"]) for j in settled),
-            "coverage_percent": round(100 * completed / len(settled), 1)
-            if settled
+            "coverage_percent": round(100 * completed / len(countable), 1)
+            if countable
             else None,
             "missed": missed,
             "overdue_unfinished": overdue,
@@ -469,9 +487,10 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
                 + " | "
                 + safe_label(str(details.get("path", "")))
             )
-            lines.append(
-                "    Sanitized response text retained in SQLite diagnostics_json."
-            )
+            if details.get("response_text"):
+                lines.append(
+                    "    Sanitized response text retained in SQLite diagnostics_json."
+                )
         if job["available"] is not None:
             lines.append(
                 f"    Seats: {job['available']} available / "
@@ -532,6 +551,8 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
                     f"    Later seats: {recovery['available']} available / "
                     f"{recovery['unavailable']} unavailable / "
                     f"{recovery['capacity']} capacity"
+                    if recovery["outcome"] == "success"
+                    else "    Later booking option displayed; seat counts not exposed."
                 )
                 lines.append(
                     "    Failed attempt retained; this window recovered via retry."
@@ -886,6 +907,9 @@ def render(data: dict[str, Any]) -> str:
             f"  Missed: {seats['missed']} | overdue unfinished: "
             f"{seats['overdue_unfinished']} | future pending: "
             f"{seats['future_pending']}",
+            "  Unnumbered booking observations: "
+            f"{seats.get('availability_only_jobs', 0)} "
+            "(no seat counts; excluded from seat coverage)",
             f"  Optional Wisła final checks skipped for insufficient time: "
             f"{seats.get('cutoff_skipped', 0)} (excluded from coverage)",
             f"  Max attempt start delay: {age(seats['max_start_delay_seconds'])}s "
@@ -897,6 +921,7 @@ def render(data: dict[str, Any]) -> str:
         lines.append(
             f"  {cinema['name']}: {cinema['successful_jobs']}/"
             f"{cinema['windows_finished']} successful | "
+            f"booking-only: {cinema.get('availability_only_jobs', 0)} | "
             f"confirmed closed: {cinema['closed_jobs']} | "
             f"missed: {cinema['missed']} | pending: {cinema['future_pending']}"
         )
