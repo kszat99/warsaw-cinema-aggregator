@@ -1256,3 +1256,11 @@ Live Nie patrz w dół 2 October 2 21:00: capacity132, occupied5, extra blocked1
 online available126/unavailable6; advertised sale end21:30. Earlier browser-based
 experiment is superseded by this read-only public API flow for production.
 Next: deploy and seed both dates; verify durable jobs and a saved observation.
+
+Helios initial seed found an existing legacy parser limitation: tomorrow's HTML
+repertoire returned zero rows despite actual screenings. Server-only schedule
+collection now uses public screening and date-scoped movie APIs, validating exact
+cinema/date and joining movie IDs for titles. Legacy site remains unchanged.
+Initial partial seed is retained in audit; rerun both dates with corrected fetch.
+271 full-suite tests passed before this schedule bridge; schedule regression and
+focused collector tests, lint and typing passed for the bridge.

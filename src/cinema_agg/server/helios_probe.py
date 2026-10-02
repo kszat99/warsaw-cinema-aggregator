@@ -1,17 +1,70 @@
 """Read-only Helios screening/occupancy endpoints. Never creates an order."""
 
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import httpx
 from bs4 import BeautifulSoup
 
+from .contracts import LegacyScreening
 from .seat_providers import transport_outcome
 
 CINEMA = "4ca060df-c4f2-4157-8905-bf46527aae58"
 API = "https://restapi.helios.pl/api/cinema/" + CINEMA
+
+
+async def fetch_screenings(
+    client: httpx.AsyncClient, target: date
+) -> list[LegacyScreening]:
+    from cinema_agg.normalize import normalize_title
+
+    zone = ZoneInfo("Europe/Warsaw")
+    start = datetime.combine(target, datetime.min.time(), zone)
+    params = dict(
+        dateTimeFrom=start.isoformat(),
+        dateTimeTo=(start + timedelta(days=1)).isoformat(),
+    )
+    response = await client.get(
+        API + "/screening", params=params, follow_redirects=False
+    )
+    response.raise_for_status()
+    items = response.json()
+    response = await client.get(
+        "https://restapi.helios.pl/api/movie",
+        params={**params, "cinemaId": CINEMA},
+        follow_redirects=False,
+    )
+    response.raise_for_status()
+    movies = {m["id"]: m for m in response.json()}
+    rows = []
+    for item in items:
+        instant = datetime.fromisoformat(item["screeningTimeFrom"])
+        if (
+            item["cinemaId"] != CINEMA
+            or instant.tzinfo is None
+            or instant.astimezone(zone).date() != target
+        ):
+            raise ValueError("Helios repertoire scope mismatch")
+        movie = movies[item["movieId"]]
+        title = movie["title"]
+        event = str(UUID(item["id"]))
+        rows.append(
+            LegacyScreening(
+                cinema_id="57",
+                cinema_name="Helios Blue City",
+                title_raw=title,
+                title_norm=normalize_title(title),
+                starts_at=instant,
+                scraped_at=datetime.now(UTC),
+                duration_min=movie.get("duration"),
+                booking_url=f"https://bilety.helios.pl/screen/{event}?cinemaId={CINEMA}",
+                tags=[item["release"]] if item.get("release") else [],
+            )
+        )
+    return rows
 
 
 def booking_identity(url: str) -> tuple[str, str]:

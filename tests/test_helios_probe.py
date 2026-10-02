@@ -5,6 +5,23 @@ import pytest
 
 from cinema_agg.server.helios_probe import CINEMA, booking_identity, probe
 
+
+def test_schedule_api_fetches_requested_day_and_movie_title():
+    import asyncio
+    from datetime import date
+    from cinema_agg.server.helios_probe import fetch_screenings
+    def handler(request):
+        assert request.url.params['dateTimeFrom'].startswith('2026-10-03')
+        if request.url.path.endswith('/movie'):
+            return httpx.Response(200,json=[dict(id='film',title='Test film',duration=98)])
+        return httpx.Response(200,json=[dict(id=EVENT,cinemaId=CINEMA,movieId='film',screeningTimeFrom='2026-10-03T21:00:00+02:00',release='2D/NAP')])
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await fetch_screenings(client,date(2026,10,3))
+    rows=asyncio.run(run())
+    assert len(rows)==1 and rows[0].title_raw=='Test film'
+    assert rows[0].starts_at.day==3
+
 EVENT = "92e3dfda-95cd-4bbc-a7e1-e75709fc8ef0"
 SEAT = "71997fcb-b05d-4c95-acd6-2bc6dcf81429"
 LOCK = "29621ded-4123-4c98-a21e-50cc429bfb09"

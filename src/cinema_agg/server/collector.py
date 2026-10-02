@@ -94,6 +94,10 @@ def make_fetch(client: httpx.AsyncClient) -> Fetch:
     )
 
     async def fetch(cinema_id: str, target: date) -> list[LegacyScreening]:
+        if cinema_id == "57":
+            from .helios_probe import fetch_screenings
+
+            return await fetch_screenings(client, target)
         with contextlib.redirect_stdout(QuietOutput()):
             rows = await instances[cinema_id].fetch_screenings(target, client)
         validated = [LegacyScreening.model_validate(row.model_dump()) for row in rows]
