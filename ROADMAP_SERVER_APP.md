@@ -1264,3 +1264,13 @@ cinema/date and joining movie IDs for titles. Legacy site remains unchanged.
 Initial partial seed is retained in audit; rerun both dates with corrected fetch.
 271 full-suite tests passed before this schedule bridge; schedule regression and
 focused collector tests, lint and typing passed for the bridge.
+
+Helios final VPS verification: release884c229. Corrected refresh complete, 2/2
+accepted scopes: 36 today (18 upcoming), 33 tomorrow. SQLite has four successful
+scheduled observations already, one successful diagnostic and 470 future pending
+windows after planning the latest snapshot. Diagnostic 100 dni: Misja Zeus at
+16:00: 53 available/5 unavailable/58 total. Scheduled Resident Evil:135/8/143,
+Tedi:133/0/133, W sercu dziczy:52/6/58. Worker heartbeat below one second.
+Initial partial seed remains audit history; latest refresh is now complete.
+Enabled scope:15 venues,30 cinema/date scopes per full refresh. Regular refresh
+still fits the existing30-minute budget; observe runtime as scope grows further.
