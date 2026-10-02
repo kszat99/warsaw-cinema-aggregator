@@ -13,32 +13,38 @@ from bs4 import BeautifulSoup
 from .seat_providers import transport_outcome
 
 ORIGIN = "https://kinoelektronik.pl"
+ORIGINS = {"elektronik": ORIGIN, "luna": "https://kinoluna.bilety24.pl"}
 SEATS = re.compile(r'\bseats\s*=\s*(\[\s*\{"object_type".*?\])\s*;', re.S)
 
 
-def booking_identity(url: str) -> tuple[str, str]:
+def booking_identity(url: str, cinema: str = "elektronik") -> tuple[str, str]:
     parts = urlsplit(url)
     ids = parse_qs(parts.query).get("id", [])
     if (
-        parts.scheme != "https"
-        or parts.netloc != "kinoelektronik.pl"
+        cinema not in ORIGINS
+        or parts.scheme != "https"
+        or parts.netloc != urlsplit(ORIGINS[cinema]).netloc
         or parts.path != "/kup-bilety/"
         or len(ids) != 1
         or not re.fullmatch(r"[0-9]{1,12}", ids[0])
     ):
         raise ValueError("Unapproved Elektronik booking identity")
-    return "elektronik", ids[0]
+    return cinema, ids[0]
 
 
-def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]:
+def probe(
+    client: httpx.Client, event: str, starts_at_ms: int, *, cinema: str = "elektronik"
+) -> dict[str, Any]:
     result: dict[str, Any] = dict(
         available=None, unavailable=None, capacity=None, http_status=None, cooldown_ms=0
     )
     response = None
     client.cookies.clear()
     try:
-        url = ORIGIN + "/kup-bilety/?id=" + event
-        booking_identity(url)
+        if cinema not in ORIGINS:
+            raise ValueError("Unapproved Bilety24 cinema")
+        url = ORIGINS[cinema] + "/kup-bilety/?id=" + event
+        booking_identity(url, cinema)
         response = client.get(url, follow_redirects=False, timeout=20)
         result["http_status"] = response.status_code
         if response.status_code in {403, 429}:

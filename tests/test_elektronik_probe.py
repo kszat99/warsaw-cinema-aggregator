@@ -104,3 +104,17 @@ def test_unapproved_origins_and_duplicate_ids_rejected():
     ]:
         with pytest.raises(ValueError):
             booking_identity(url)
+
+
+def test_luna_origin_is_scoped_and_unnumbered_counts_remain_unknown():
+    def handler(request):
+        assert request.url.host == "kinoluna.bilety24.pl"
+        assert request.method == "GET"
+        return httpx.Response(200, text=GENERAL)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as c:
+        result = probe(c, "998200", START, cinema="luna")
+    assert result["outcome"] == "availability_only"
+    assert result["capacity"] is None
+    with pytest.raises(ValueError):
+        booking_identity("https://kinoelektronik.pl/kup-bilety/?id=1", "luna")

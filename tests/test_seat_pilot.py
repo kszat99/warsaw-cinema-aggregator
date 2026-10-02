@@ -294,11 +294,42 @@ def test_kultura_plans_deduplicated_cutoff_experiment(engine):
 
 def test_elektronik_plans_all_booking_modes_without_title_filter(engine):
     with engine.begin() as db:
-        db.execute(text("UPDATE screenings SET cinema_id='elektronik', "
-            "title_raw='Kura (Mała Sala)', "
-            "booking_url='https://kinoelektronik.pl/kup-bilety/?id=998200'"))
+        db.execute(
+            text(
+                "UPDATE screenings SET cinema_id='elektronik', "
+                "title_raw='Kura (Mała Sala)', "
+                "booking_url='https://kinoelektronik.pl/kup-bilety/?id=998200'"
+            )
+        )
     plan(engine, NOW)
     plan(engine, NOW)
     with engine.connect() as db:
-        assert set(db.execute(text('SELECT offset_minutes FROM seat_jobs')).scalars()) == {-5, 0, 5}
-        assert db.execute(text('SELECT DISTINCT provider FROM seat_jobs')).scalar_one() == 'bilety24_elektronik'
+        assert set(
+            db.execute(text("SELECT offset_minutes FROM seat_jobs")).scalars()
+        ) == {-5, 0, 5}
+        assert (
+            db.execute(text("SELECT DISTINCT provider FROM seat_jobs")).scalar_one()
+            == "bilety24_elektronik"
+        )
+
+
+def test_luna_schedule_uses_reduced_availability_offsets(engine):
+    with engine.begin() as db:
+        db.execute(
+            text(
+                "UPDATE screenings SET cinema_id='luna', booking_url='https://kinoluna.bilety24.pl/kup-bilety/?id=994969'"
+            )
+        )
+    plan(engine, NOW)
+    with engine.connect() as db:
+        assert set(
+            db.execute(text("SELECT offset_minutes FROM seat_jobs")).scalars()
+        ) == {-5, 0, 5}
+        assert (
+            db.execute(text("SELECT DISTINCT provider FROM seat_jobs")).scalar_one()
+            == "bilety24_luna"
+        )
+    from cinema_agg.server.seat_providers import OFFSETS, DISPATCH_GROUPS
+
+    assert OFFSETS["bilety24_luna"] == (-1440, -360, -60, -5, 0, 5)
+    assert DISPATCH_GROUPS["bilety24"] == ("bilety24_elektronik", "bilety24_luna")

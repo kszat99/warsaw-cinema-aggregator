@@ -1207,3 +1207,22 @@ remain missing; only a later scheduled successful observation may resolve the
 incident. Regression asserts Kultura makes GET directly and never visits Default.
 38 focused tests, lint and typing passed. Continue original cutoff experiment
 using the corrected booking flow before deciding on final observation offsets.
+
+
+### 2026-10-02 — Luna ticket availability
+
+Luna enabled explicitly as `bilety24_luna`; approved host kinoluna.bilety24.pl,
+read-only booking GET, normal TLS, event/date/time validation and enabled ticket
+quantity controls. Unnumbered bookings produce `availability_only` with NULL
+available/unavailable/capacity; order limits are not inventory. Explicit unavailable
+messages retain evidence, HTTP failures remain technical errors. No-map alone does
+not establish sold-out status. Existing alert recovery and booking-only health
+counts apply; booking-only windows excluded from numerical seat coverage.
+Offsets: -1440/-360/-60/-5/0/+5 minutes. Last two are temporary cutoff experiments.
+Luna and Elektronik share the Bilety24 dispatch group, with 5-second spacing and
+one in-flight request. Server-only widget deduplication applies to both venues.
+Repertoire smoke check: five distinct screenings October 2, nine October 3.
+User example 998448 is October 25, 17:45 and correctly exposes unnumbered tickets;
+initial monitoring uses current repertoire screenings instead.
+Next: deploy, seed today's and tomorrow's schedules, verify saved booking-only
+observation, then gather cutoff evidence before retiring experimental offsets.

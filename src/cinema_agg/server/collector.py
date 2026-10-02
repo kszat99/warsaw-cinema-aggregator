@@ -97,7 +97,7 @@ def make_fetch(client: httpx.AsyncClient) -> Fetch:
         with contextlib.redirect_stdout(QuietOutput()):
             rows = await instances[cinema_id].fetch_screenings(target, client)
         validated = [LegacyScreening.model_validate(row.model_dump()) for row in rows]
-        if cinema_id == "elektronik":
+        if cinema_id in {"elektronik", "luna"}:
             # Embedded widget duplicates desktop/mobile entries, not screenings.
             validated = list(
                 {(r.booking_url, r.starts_at): r for r in validated}.values()

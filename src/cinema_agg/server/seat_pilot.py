@@ -82,8 +82,8 @@ def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
         )
     if cinema_id in CITY_CINEMAS:
         return cinema_id, presentation_id(url)
-    if cinema_id == "elektronik":
-        return elektronik_identity(url)
+    if cinema_id in {"elektronik", "luna"}:
+        return elektronik_identity(url, cinema_id)
     if cinema_id == "amondo":
         return amondo_identity(url)
     if cinema_id == "kinoteka":
@@ -324,6 +324,7 @@ def claim(
                 "WHEN 'msi_atlantic' THEN :wisla "
                 "WHEN 'msi_kultura' THEN :wisla "
                 "WHEN 'bilety24_elektronik' THEN :kinoteka "
+                "WHEN 'bilety24_luna' THEN :kinoteka "
                 "WHEN 'amondo' THEN :amondo ELSE :kinoteka END"
             ),
             {
@@ -415,13 +416,13 @@ def claim(
 
 
 def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
-    if job.get("provider") == "bilety24_elektronik":
-        if (
-            job.get("cinema_id") != "elektronik"
-            or job["provider_cinema"] != "elektronik"
-        ):
-            raise ValueError("Invalid Elektronik cinema")
-        return elektronik_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
+    if job.get("provider") in {"bilety24_elektronik", "bilety24_luna"}:
+        venue = "luna" if job["provider"] == "bilety24_luna" else "elektronik"
+        if job.get("cinema_id") != venue or job["provider_cinema"] != venue:
+            raise ValueError("Invalid Bilety24 cinema")
+        return elektronik_probe(
+            client, str(job["cinema_event"]), job["starts_at_ms"], cinema=venue
+        )
 
     if job.get("provider") == "amondo":
         if job.get("cinema_id") != "amondo" or job["provider_cinema"] != "1772":
