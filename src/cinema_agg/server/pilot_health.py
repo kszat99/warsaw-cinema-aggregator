@@ -346,7 +346,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 ),
                 "windows_finished": sum(j["cinema_id"] == cid for j in countable),
                 "availability_only_jobs": sum(
-                    j["cinema_id"] == cid and j not in countable for j in settled
+                    j["cinema_id"] == cid
+                    and bool(j["availability_only"])
+                    and j["success_at"] is None
+                    for j in settled
                 ),
                 "closed_jobs": sum(
                     bool(j["closed"]) for j in settled if j["cinema_id"] == cid
