@@ -1297,3 +1297,12 @@ Live W sercu dziczy October2 22:00 session111494:76 available/4 unavailable/80,
 all four unavailable provider-labelled sold. Rolling Loud22:10 seat map60places.
 Only Młociny enabled; other Multikino venues await a full-day operational review.
 Next: deploy, seed today/tomorrow and verify durable scheduled observations.
+
+Młociny VPS rollout verified: release35bc180; scoped refresh complete2/2 dates,
+24 screeningsOctober2 and48 October3. SQLite contains669 scheduled pending
+windows and a successful diagnostic for Lalka, event109056:92 available,
+54 unavailable,146capacity, all unavailable provider-labelled sold. Worker active
+with fresh heartbeat. First pending automatic windowOctober2 16:00Warsaw.
+All280 tests passed; lint, typing and secret scan passed. Enabled scope16venues,
+32 cinema/date scopes per regular refresh; other four Multikinos remain disabled.
+Review a day's scheduled results and Cloudflare/rate-limit behavior before expansion.
