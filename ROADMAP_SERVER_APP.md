@@ -1226,3 +1226,12 @@ User example 998448 is October 25, 17:45 and correctly exposes unnumbered ticket
 initial monitoring uses current repertoire screenings instead.
 Next: deploy, seed today's and tomorrow's schedules, verify saved booking-only
 observation, then gather cutoff evidence before retiring experimental offsets.
+
+Luna deployment verified: release 5f8da64, worker heartbeat under one second.
+Initial refresh completed with both dates accepted, counts 5/9. SQLite contains
+68 future scheduled windows and a completed diagnostic availability-only
+observation for Ktoś całkiem obcy (October 2, 16:15), with all counts NULL.
+First pending window: October 2 16:10 Warsaw (T-5). Enabled scope now 14 venues,
+28 dates per regular refresh. All 266 tests, lint and typing passed; secret scan
+zero findings. The background worker claimed the diagnostic before the manual
+CLI could claim it; its stored completion was verified directly in SQLite.
