@@ -25,6 +25,9 @@ from .cinema_city_probe import probe as city_probe
 from .database import database_engine, require_schema
 from .elektronik_probe import booking_identity as elektronik_identity
 from .elektronik_probe import probe as elektronik_probe
+from .helios_probe import CINEMA as HELIOS_CINEMA
+from .helios_probe import booking_identity as helios_identity
+from .helios_probe import probe as helios_probe
 from .seat_providers import (
     CITY_CINEMAS,
     DISPATCH_GROUPS,
@@ -82,6 +85,8 @@ def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
         )
     if cinema_id in CITY_CINEMAS:
         return cinema_id, presentation_id(url)
+    if cinema_id == "57":
+        return helios_identity(url)
     if cinema_id in {"elektronik", "luna"}:
         return elektronik_identity(url, cinema_id)
     if cinema_id == "amondo":
@@ -325,12 +330,14 @@ def claim(
                 "WHEN 'msi_kultura' THEN :wisla "
                 "WHEN 'bilety24_elektronik' THEN :kinoteka "
                 "WHEN 'bilety24_luna' THEN :kinoteka "
+                "WHEN 'helios' THEN :helios "
                 "WHEN 'amondo' THEN :amondo ELSE :kinoteka END"
             ),
             {
                 "now": now,
                 "city": RETRY_BUDGET_MS["cinema_city"],
                 "amondo": RETRY_BUDGET_MS["amondo"],
+                "helios": RETRY_BUDGET_MS["helios"],
                 "wisla": RETRY_BUDGET_MS["msi_wisla"],
                 "kinoteka": RETRY_BUDGET_MS["kinoteka"],
             },
@@ -416,6 +423,10 @@ def claim(
 
 
 def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
+    if job.get("provider") == "helios":
+        if job.get("cinema_id") != "57" or job["provider_cinema"] != HELIOS_CINEMA:
+            raise ValueError("Invalid Helios cinema")
+        return helios_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
     if job.get("provider") in {"bilety24_elektronik", "bilety24_luna"}:
         venue = "luna" if job["provider"] == "bilety24_luna" else "elektronik"
         if job.get("cinema_id") != venue or job["provider_cinema"] != venue:

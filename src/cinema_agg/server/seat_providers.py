@@ -18,6 +18,7 @@ PROVIDERS = {
     "kultura": "msi_kultura",
     "elektronik": "bilety24_elektronik",
     "luna": "bilety24_luna",
+    "57": "helios",
     "amondo": "amondo",
     **dict.fromkeys(CITY_CINEMAS, "cinema_city"),
 }
@@ -30,6 +31,7 @@ OFFSETS = {
     "msi_kultura": (*HISTORY_OFFSETS, -5, 0, 5),
     "bilety24_elektronik": (*HISTORY_OFFSETS, -5, 0, 5),
     "bilety24_luna": (-1440, -360, -60, -5, 0, 5),
+    "helios": (*HISTORY_OFFSETS, -5, 0, 5),
     "amondo": (*HISTORY_OFFSETS, -5, -2),
 }
 EXPECTED_CUTOFF_OUTCOMES = {
@@ -45,6 +47,7 @@ NAMES = {
     "kultura": "Kino Kultura",
     "elektronik": "Kino Elektronik",
     "luna": "Kino Luna",
+    "57": "Helios Blue City",
     "amondo": "Kino Amondo",
 }
 RETRY_DELAY_MS = 30_000
@@ -58,6 +61,7 @@ RETRY_BUDGET_MS = {
     "msi_kultura": 120_000,
     "bilety24_elektronik": 20_000,
     "bilety24_luna": 20_000,
+    "helios": 40_000,
     "amondo": 60_000,
 }
 
@@ -85,5 +89,6 @@ DISPATCH_GROUPS = {
     "amondo": ("amondo",),
     "kultura": ("msi_kultura",),
     "bilety24": ("bilety24_elektronik", "bilety24_luna"),
+    "helios": ("helios",),
 }
 PROVIDER_SPACING_MS = 5000

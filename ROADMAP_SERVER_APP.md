@@ -1235,3 +1235,24 @@ First pending window: October 2 16:10 Warsaw (T-5). Enabled scope now 14 venues,
 28 dates per regular refresh. All 266 tests, lint and typing passed; secret scan
 zero findings. The background worker claimed the diagnostic before the manual
 CLI could claim it; its stored completion was verified directly in SQLite.
+
+
+### 2026-10-02 — Helios Blue City API collection
+
+Provider helios, venue 57, fixed cinema UUID 4ca060df-c4f2-4157-8905-bf46527aae58.
+Public booking app config and JavaScript expose restapi.helios.pl/api screening
+and occupancy GET endpoints. No browser, authentication, orders or holds required.
+Validate cinema/event UUIDs, timezone-aware exact screening start, numbered mode,
+positive bounded maxOccupancy and consistent seatsLeft/totalOccupied counters.
+Available = capacity minus union of occupied and channel-blocked seats; preserve
+provider_occupied, provider_seats_left and blocked_not_occupied independently.
+Counts do not prove sold tickets; held and blocked seats may be unavailable.
+Persist advertised saleTimeTo without assuming that seat data disappears then.
+Approved hosts only, normal TLS, no redirects; technical failures retain bounded
+sanitized response evidence. Existing retry, recovery, health and backup apply.
+Dedicated provider queue, 5-second spacing, 40-second request budget for retries.
+Offsets: standard historical checks plus T-5/T0/T+5 for cutoff investigation.
+Live Nie patrz w dół 2 October 2 21:00: capacity132, occupied5, extra blocked1,
+online available126/unavailable6; advertised sale end21:30. Earlier browser-based
+experiment is superseded by this read-only public API flow for production.
+Next: deploy and seed both dates; verify durable jobs and a saved observation.
