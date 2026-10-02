@@ -1128,3 +1128,23 @@ confirming recovery from earlier database-lock interruption.
 Next review: upcoming burst coverage and delays; improve missed-window notices with
 explicit no-request-started evidence and later same-screening observations. Do not
 expand chain-internal concurrency or relax pre-start deadlines without evidence.
+
+
+### 2026-10-02 — Kultura collection rollout
+
+Kultura is explicitly enabled as `msi_kultura`, with a separate dispatch group and
+5-second provider spacing. Its booking host now passes normal TLS verification;
+no certificate bypass is enabled. Server collection uses the MSI booking repertoire
+via the existing Novekino parser, retaining the legacy public-site adapter unchanged.
+Both halls are included; desktop/mobile duplicates are removed by event identity.
+Historical offsets: T-24h, -12h, -6h, -3h, -2h, -1h, -30m, -15m;
+cutoff investigation: T-5m, T0, T+5m. Kultura's cutoff is not yet established,
+so post-start unavailability remains evidence to review, not an assumed outage or
+sold-out result. Existing sanitized failure diagnostics, retries, incident recovery,
+Telegram alerts, schedule reconciliation and database backups apply automatically.
+Live verified repertoire: October 2 five screenings, October 3 nine screenings.
+Initial Obcy 15:15 probe: 231 available, 3 unavailable, 234 capacity.
+Unavailable means provider-unavailable, not proven purchased tickets.
+Validation: full existing suite plus Kultura origin/handshake, scheduling and
+server repertoire deduplication tests; lint, typing and secret scan.
+Next: verify deployed observations and observe a full day before finalizing cutoff.

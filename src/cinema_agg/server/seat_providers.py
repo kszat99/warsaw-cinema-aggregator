@@ -15,6 +15,7 @@ PROVIDERS = {
     "kinoteka": "kinoteka",
     "wisla": "msi_wisla",
     "atlantic": "msi_atlantic",
+    "kultura": "msi_kultura",
     "amondo": "amondo",
     **dict.fromkeys(CITY_CINEMAS, "cinema_city"),
 }
@@ -24,6 +25,7 @@ OFFSETS = {
     "cinema_city": (*HISTORY_OFFSETS, -5, 0, 5, 10),
     "msi_wisla": (*HISTORY_OFFSETS, -5, -2),
     "msi_atlantic": (*HISTORY_OFFSETS, -5),
+    "msi_kultura": (*HISTORY_OFFSETS, -5, 0, 5),
     "amondo": (*HISTORY_OFFSETS, -5, -2),
 }
 EXPECTED_CUTOFF_OUTCOMES = {
@@ -36,6 +38,7 @@ NAMES = {
     **CITY_CINEMAS,
     "wisla": "Novekino Wisła",
     "atlantic": "Novekino Atlantic",
+    "kultura": "Kino Kultura",
     "amondo": "Kino Amondo",
 }
 RETRY_DELAY_MS = 30_000
@@ -46,6 +49,7 @@ RETRY_BUDGET_MS = {
     "cinema_city": 60_000,
     "msi_wisla": 120_000,
     "msi_atlantic": 120_000,
+    "msi_kultura": 120_000,
     "amondo": 60_000,
 }
 
@@ -71,5 +75,6 @@ DISPATCH_GROUPS = {
     "kinoteka": ("kinoteka",),
     "novekino": ("msi_wisla", "msi_atlantic"),
     "amondo": ("amondo",),
+    "kultura": ("msi_kultura",),
 }
 PROVIDER_SPACING_MS = 5000

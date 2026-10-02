@@ -250,3 +250,32 @@ def test_missing_atlantic_listing_tries_direct_booking(map_works):
     assert result["outcome"] == ("success" if map_works else "listing_absent")
     assert result["diagnostics"]["direct_booking_fallback"]
     assert any(r.method == "POST" for r in calls)
+
+
+def test_kultura_verified_origin_and_safe_handshake():
+    from cinema_agg.server.wisla_probe import KULTURA_ORIGIN
+
+    def handler(request):
+        assert request.url.host == "rezerwacja.kinokultura.pl"
+        if request.url.path == "/MSI/mvc/pl":
+            return httpx.Response(200, text="repertoire")
+        if request.method == "POST":
+            assert set(parse_qs(request.content.decode())) == {
+                "__VIEWSTATE",
+                "ctl$hfldUniqueTabGuid",
+            }
+            return httpx.Response(302, headers={"Location": "/MSI/OrderTickets.aspx"})
+        return httpx.Response(
+            200, text=MAP if request.url.path == "/MSI/OrderTickets.aspx" else LANDING
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert probe(client, "53507", START, origin=KULTURA_ORIGIN)["available"] == 2
+    assert (
+        event_identity(
+            KULTURA_ORIGIN + "/MSI/Default.aspx?event_id=53507", KULTURA_ORIGIN
+        )
+        == "53507"
+    )
+    with pytest.raises(ValueError):
+        event_identity(KULTURA_ORIGIN + "/MSI/Default.aspx?event_id=53507")

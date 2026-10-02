@@ -14,7 +14,8 @@ from .seat_providers import transport_outcome
 
 ORIGIN = "https://wisla.novekino.pl"
 ATLANTIC_ORIGIN = "https://atlantic.novekino.pl"
-ORIGINS = {ORIGIN, ATLANTIC_ORIGIN}
+KULTURA_ORIGIN = "https://rezerwacja.kinokultura.pl"
+ORIGINS = {ORIGIN, ATLANTIC_ORIGIN, KULTURA_ORIGIN}
 
 
 SALES_MESSAGE = "Sprzedaż biletów dla wybranego wydarzenia jest niedostępna"

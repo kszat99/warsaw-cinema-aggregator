@@ -81,6 +81,18 @@ def make_fetch(client: httpx.AsyncClient) -> Fetch:
         key: adapters[c.adapter](c.id, c.name, c.url) for key, c in cinemas.items()
     }
 
+    # Server-only booking repertoire; preserve the legacy public-site adapter.
+    from cinema_agg.adapters.novekino import NovekinoAdapter
+
+    instances["kultura"] = cast(
+        Adapter,
+        NovekinoAdapter(
+            "kultura",
+            cinemas["kultura"].name,
+            "https://rezerwacja.kinokultura.pl/MSI/mvc/pl",
+        ),
+    )
+
     async def fetch(cinema_id: str, target: date) -> list[LegacyScreening]:
         with contextlib.redirect_stdout(QuietOutput()):
             rows = await instances[cinema_id].fetch_screenings(target, client)

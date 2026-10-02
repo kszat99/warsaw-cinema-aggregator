@@ -223,6 +223,7 @@ def test_ambiguous_event_start_does_not_schedule(engine):
 
 def test_retire_future_unattempted_wisla_post_start_jobs(engine, monkeypatch):
     from cinema_agg.server.seat_pilot import PROVIDER_OFFSETS
+
     monkeypatch.setitem(PROVIDER_OFFSETS, "msi_wisla", (-5, -2, 0, 5))
     with engine.begin() as db:
         db.execute(
@@ -269,4 +270,23 @@ def test_atlantic_plans_independent_provider_and_start_checks(engine):
         assert (
             db.execute(text("SELECT DISTINCT provider FROM seat_jobs")).scalar_one()
             == "msi_atlantic"
+        )
+
+
+def test_kultura_plans_deduplicated_cutoff_experiment(engine):
+    with engine.begin() as db:
+        db.execute(
+            text(
+                "UPDATE screenings SET cinema_id='kultura', booking_url='https://rezerwacja.kinokultura.pl/MSI/OrderTickets.aspx?event_id=53507'"
+            )
+        )
+    plan(engine, NOW)
+    plan(engine, NOW)
+    with engine.connect() as db:
+        assert set(
+            db.execute(text("SELECT offset_minutes FROM seat_jobs")).scalars()
+        ) == {-5, 0, 5}
+        assert (
+            db.execute(text("SELECT DISTINCT provider FROM seat_jobs")).scalar_one()
+            == "msi_kultura"
         )

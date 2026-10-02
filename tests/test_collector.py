@@ -281,3 +281,24 @@ def test_elapsed_rows_do_not_mask_real_future_losses(tmp_path, future_count, exp
             "SELECT previous_upcoming,fetched_upcoming FROM fetch_results"
         ).fetchone()
     assert counts == (2, future_count)
+
+
+def test_server_kultura_uses_booking_repertoire_without_mobile_duplicates():
+    from cinema_agg.server.collector import make_fetch
+
+    html = """<div class="movies-movie"><h2 class="movies-movie__single__title">Obcy (Kultura)</h2>
+    <a class="js-link-popup" data-event="53507" href="/MSI/Default.aspx?event_id=53507&amp;typetran=0">15:15</a>
+    <a class="js-link-popup" data-event="53507" href="/MSI/Default.aspx?event_id=53507&amp;typetran=0">15:15</a></div>"""
+
+    def handler(request):
+        assert request.url.host == "rezerwacja.kinokultura.pl"
+        assert request.url.params["date"] == "2026-10-02"
+        return httpx.Response(200, text=html)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await make_fetch(client)("kultura", date(2026, 10, 2))
+
+    rows = asyncio.run(run())
+    assert len(rows) == 1
+    assert "/MSI/OrderTickets.aspx?event_id=53507" in rows[0].booking_url

@@ -34,7 +34,7 @@ from .seat_providers import (
 )
 from .seat_providers import OFFSETS as PROVIDER_OFFSETS
 from .settings import Settings
-from .wisla_probe import ATLANTIC_ORIGIN, ORIGIN, event_identity
+from .wisla_probe import ATLANTIC_ORIGIN, KULTURA_ORIGIN, ORIGIN, event_identity
 from .wisla_probe import probe as wisla_probe
 
 MINUTE = 60000
@@ -71,9 +71,12 @@ def booking_identity(url: str) -> tuple[str, str]:
 
 
 def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
-    if cinema_id in {"wisla", "atlantic"}:
+    if cinema_id in {"wisla", "atlantic", "kultura"}:
         return cinema_id, event_identity(
-            url, ATLANTIC_ORIGIN if cinema_id == "atlantic" else ORIGIN
+            url,
+            {"wisla": ORIGIN, "atlantic": ATLANTIC_ORIGIN, "kultura": KULTURA_ORIGIN}[
+                cinema_id
+            ],
         )
     if cinema_id in CITY_CINEMAS:
         return cinema_id, presentation_id(url)
@@ -315,6 +318,7 @@ def claim(
                 "CASE provider WHEN 'cinema_city' THEN :city "
                 "WHEN 'msi_wisla' THEN :wisla "
                 "WHEN 'msi_atlantic' THEN :wisla "
+                "WHEN 'msi_kultura' THEN :wisla "
                 "WHEN 'amondo' THEN :amondo ELSE :kinoteka END"
             ),
             {
@@ -411,8 +415,12 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("Invalid Amondo cinema")
         return amondo_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
 
-    if job.get("provider") in {"msi_wisla", "msi_atlantic"}:
-        venue = "wisla" if job["provider"] == "msi_wisla" else "atlantic"
+    if job.get("provider") in {"msi_wisla", "msi_atlantic", "msi_kultura"}:
+        venue = {
+            "msi_wisla": "wisla",
+            "msi_atlantic": "atlantic",
+            "msi_kultura": "kultura",
+        }[job["provider"]]
         if job.get("cinema_id") != venue or job["provider_cinema"] != venue:
             raise ValueError("Invalid Wisla cinema")
         final = job.get("purpose") == "scheduled" and job.get("offset_minutes") == -2
@@ -421,7 +429,11 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
             str(job["cinema_event"]),
             job["starts_at_ms"],
             finish_before_ms=job["starts_at_ms"] if final else None,
-            origin=ATLANTIC_ORIGIN if venue == "atlantic" else ORIGIN,
+            origin={
+                "wisla": ORIGIN,
+                "atlantic": ATLANTIC_ORIGIN,
+                "kultura": KULTURA_ORIGIN,
+            }[venue],
         )
     if job.get("provider", "kinoteka") == "cinema_city":
         empty = {
