@@ -28,6 +28,8 @@ from .elektronik_probe import probe as elektronik_probe
 from .helios_probe import CINEMA as HELIOS_CINEMA
 from .helios_probe import booking_identity as helios_identity
 from .helios_probe import probe as helios_probe
+from .multikino_probe import booking_identity as multikino_identity
+from .multikino_probe import probe as multikino_probe
 from .seat_providers import (
     CITY_CINEMAS,
     DISPATCH_GROUPS,
@@ -85,6 +87,8 @@ def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
         )
     if cinema_id in CITY_CINEMAS:
         return cinema_id, presentation_id(url)
+    if cinema_id == "0040":
+        return multikino_identity(url)
     if cinema_id == "57":
         return helios_identity(url)
     if cinema_id in {"elektronik", "luna"}:
@@ -331,6 +335,7 @@ def claim(
                 "WHEN 'bilety24_elektronik' THEN :kinoteka "
                 "WHEN 'bilety24_luna' THEN :kinoteka "
                 "WHEN 'helios' THEN :helios "
+                "WHEN 'multikino' THEN :multikino "
                 "WHEN 'amondo' THEN :amondo ELSE :kinoteka END"
             ),
             {
@@ -338,6 +343,7 @@ def claim(
                 "city": RETRY_BUDGET_MS["cinema_city"],
                 "amondo": RETRY_BUDGET_MS["amondo"],
                 "helios": RETRY_BUDGET_MS["helios"],
+                "multikino": RETRY_BUDGET_MS["multikino"],
                 "wisla": RETRY_BUDGET_MS["msi_wisla"],
                 "kinoteka": RETRY_BUDGET_MS["kinoteka"],
             },
@@ -423,6 +429,10 @@ def claim(
 
 
 def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
+    if job.get("provider") == "multikino":
+        if job.get("cinema_id") != "0040" or job["provider_cinema"] != "0040":
+            raise ValueError("Invalid Multikino cinema")
+        return multikino_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
     if job.get("provider") == "helios":
         if job.get("cinema_id") != "57" or job["provider_cinema"] != HELIOS_CINEMA:
             raise ValueError("Invalid Helios cinema")

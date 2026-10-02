@@ -1,0 +1,181 @@
+"""Anonymous booking-session reads only; never selects seats or creates orders."""
+
+import re
+from collections import Counter
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+
+from .seat_providers import transport_outcome
+
+ORIGIN = "https://www.multikino.pl"
+API = ORIGIN + "/api/microservice"
+FREE = {0, 3, 7}
+SOLD = {1, 9, 11}
+RESERVED = {4, 8, 10}
+KNOWN = FREE | SOLD | RESERVED | {12}
+
+
+def booking_identity(url: str) -> tuple[str, str]:
+    p = urlsplit(url)
+    match = re.fullmatch(
+        r"/rezerwacja-biletow/podsumowanie/0040/HO[0-9]{8}/([0-9]{1,12})", p.path
+    )
+    if p.scheme != "https" or p.netloc != "www.multikino.pl" or not match:
+        raise ValueError("Unapproved Mlociny booking identity")
+    return "0040", match[1]
+
+
+def parse(data: dict[str, Any]) -> dict[str, Any]:
+    physical: dict[str, int] = {}
+    coordinates = set()
+    for row in data["seatRows"]:
+        for seat in row["columns"]:
+            if seat is None:
+                continue
+            status = seat["seatStatus"]
+            if type(status) is not int or status not in KNOWN:
+                raise ValueError("Unknown Multikino seat status")
+            coordinate = (
+                seat["areaCategoryCode"],
+                seat["areaNumber"],
+                seat["rowIndex"],
+                seat["columnIndex"],
+            )
+            if coordinate in coordinates:
+                raise ValueError("Duplicate seat coordinate")
+            coordinates.add(coordinate)
+            key = (
+                f"{coordinate[0]}_{coordinate[1]:03d}_"
+                f"{coordinate[2]:03d}_{coordinate[3]:03d}"
+            )
+            sofa = seat["sofaSeatCount"]
+            if type(sofa) is not int or sofa not in {0, 2, 3}:
+                raise ValueError("Unknown sofa size")
+            keys = seat.get("seatsInGroup") if sofa else [key]
+            if (
+                not isinstance(keys, list)
+                or not all(isinstance(k, str) for k in keys)
+                or len(set(keys)) != len(keys)
+                or len(keys) != (sofa or 1)
+            ):
+                raise ValueError("Invalid sofa group")
+            for k in keys:
+                if k in physical and physical[k] != status:
+                    raise ValueError("Inconsistent shared sofa status")
+                physical[k] = status
+    if not 0 < len(physical) <= 5000:
+        raise ValueError("Missing or oversized seat map")
+    counts = Counter(physical.values())
+    available = sum(counts[s] for s in FREE)
+    return dict(
+        outcome="success",
+        available=available,
+        unavailable=len(physical) - available,
+        capacity=len(physical),
+        diagnostics=dict(
+            phase="seat_map",
+            count_source="multikino_seat_status",
+            sold_status_seats=sum(counts[s] for s in SOLD),
+            reserved_status_seats=sum(counts[s] for s in RESERVED),
+            not_bookable_seats=counts[12],
+            status_counts=dict(counts),
+        ),
+    )
+
+
+def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]:
+    result: dict[str, Any] = dict(
+        available=None, unavailable=None, capacity=None, http_status=None, cooldown_ms=0
+    )
+    phase = "guest_session"
+    response = None
+    client.cookies.clear()
+    try:
+        if not re.fullmatch(r"[0-9]{1,12}", event):
+            raise ValueError("Invalid session ID")
+        # Same anonymous guest endpoint used by the public booking app. Tokens
+        # live only in this client's cookie jar and are never persisted or logged.
+        response = client.post(
+            API + "/auth/token", headers={"Accept": "application/json"}, timeout=20
+        )
+        result["http_status"] = response.status_code
+        response.raise_for_status()
+        phase = "screening"
+        response = client.get(
+            API + "/showings/cinemas/0040/showings/" + event,
+            follow_redirects=False,
+            timeout=20,
+        )
+        result["http_status"] = response.status_code
+        response.raise_for_status()
+        details = response.json()["result"]
+        start = datetime.fromisoformat(details["showTimeWithTimeZone"])
+        if (
+            str(details["id"]) != event
+            or details["venueCode"] != "0040"
+            or start.tzinfo is None
+            or int(start.timestamp() * 1000) != starts_at_ms
+        ):
+            raise ValueError("Screening identity or start time mismatch")
+        if details.get("isBookingClosed") is True:
+            result.update(
+                outcome="sales_unavailable",
+                diagnostics=dict(
+                    phase=phase,
+                    reason="Multikino explicitly reports booking closed",
+                    sold_out_confirmed=details.get("isSoldOut") is True,
+                ),
+            )
+            return result
+        phase = "seat_map"
+        response = client.get(
+            API + "/booking/Session/0040/" + event + "/seats",
+            follow_redirects=False,
+            timeout=20,
+        )
+        result["http_status"] = response.status_code
+        response.raise_for_status()
+        result.update(parse(response.json()["result"]))
+        result["diagnostics"]["provider_is_sold_out"] = details.get("isSoldOut")
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        result["outcome"] = "blocked" if code in {403, 429} else "upstream_error"
+        if code in {403, 429}:
+            retry = exc.response.headers.get("Retry-After", "")
+            result["cooldown_ms"] = max(
+                900000, int(retry) * 1000 if retry.isdigit() else 0
+            )
+    except httpx.TimeoutException:
+        result["outcome"] = "timeout"
+    except httpx.HTTPError as exc:
+        result["outcome"] = transport_outcome(exc)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        result.update(
+            outcome="invalid_data", diagnostics=dict(phase=phase, reason=str(exc)[:200])
+        )
+    finally:
+        if result.get("outcome") != "success":
+            diagnostic = result.setdefault("diagnostics", {})
+            diagnostic.update(
+                phase=phase,
+                reason=diagnostic.get(
+                    "reason", "Multikino did not return valid seating data"
+                ),
+            )
+            # Auth responses contain secrets. Retain only approved booking error
+            # fields, not arbitrary JSON that might include credentials.
+            if response is not None and phase != "guest_session":
+                diagnostic["path"] = response.url.path
+                try:
+                    payload = response.json()
+                    diagnostic["provider_response_code"] = payload.get("responseCode")
+                    diagnostic["provider_message"] = str(
+                        payload.get("errorMessage") or ""
+                    )[:500]
+                except (ValueError, AttributeError):
+                    diagnostic["reason"] += "; non-JSON response"
+        client.cookies.clear()
+    return result

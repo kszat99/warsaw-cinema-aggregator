@@ -1274,3 +1274,26 @@ Tedi:133/0/133, W sercu dziczy:52/6/58. Worker heartbeat below one second.
 Initial partial seed remains audit history; latest refresh is now complete.
 Enabled scope:15 venues,30 cinema/date scopes per full refresh. Regular refresh
 still fits the existing30-minute budget; observe runtime as scope grows further.
+
+
+### 2026-10-02 — Multikino Młociny pilot (only venue0040)
+
+Existing schedule adapter works from VPS using httpx. Public booking application
+uses anonymous POST /api/microservice/auth/token, then GET showing-session metadata
+and GET /booking/Session/0040/{session}/seats. No order creation, selection,
+reservation or checkout calls. Guest tokens remain in per-probe cookie jar, cleared
+before/after; auth response bodies are never saved/logged. No challenge bypass.
+Validate approved Młociny booking URL, numeric session ID, venue and exact aware
+screening start. Public app enums: available0/special3/companion7; sold1/9/11;
+reserved4/8/10; notBookable12. Reject unknown states and duplicate coordinates.
+Sofas expand their explicit physical-seat group, deduplicated with consistent state.
+Persist sold/reserved/blocked counts separately in diagnostics. Main unavailable
+includes all three; public sold labels do not establish finalized paid transactions.
+Explicit isBookingClosed is sales_unavailable; missing/HTTP errors not sold-out.
+Only bounded approved error fields are saved; no arbitrary auth/session JSON.
+Dedicated chain queue,5-second spacing,60-second retry budget, existing backoff,
+alerts,recovery,health,backups. Historical offsets plusT-5/T0/T+5 cutoff experiment.
+Live W sercu dziczy October2 22:00 session111494:76 available/4 unavailable/80,
+all four unavailable provider-labelled sold. Rolling Loud22:10 seat map60places.
+Only Młociny enabled; other Multikino venues await a full-day operational review.
+Next: deploy, seed today/tomorrow and verify durable scheduled observations.

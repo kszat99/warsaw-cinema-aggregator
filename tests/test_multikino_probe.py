@@ -1,0 +1,118 @@
+import json
+from datetime import datetime
+
+import httpx
+import pytest
+
+from cinema_agg.server.multikino_probe import booking_identity, parse, probe
+
+START = int(datetime.fromisoformat("2026-10-02T22:10:00+02:00").timestamp() * 1000)
+
+
+def seat(col, status=0, sofa=0, group=None):
+    return dict(
+        areaCategoryCode="0001",
+        areaNumber=1,
+        rowIndex=1,
+        columnIndex=col,
+        seatStatus=status,
+        sofaSeatCount=sofa,
+        seatsInGroup=group,
+    )
+
+
+def test_sold_reserved_and_not_bookable_are_all_unavailable():
+    result = parse(
+        dict(
+            seatRows=[
+                dict(
+                    columns=[
+                        seat(i, s)
+                        for i, s in enumerate([0, 3, 7, 1, 4, 8, 9, 10, 11, 12])
+                    ]
+                )
+            ]
+        )
+    )
+    assert (result["available"], result["unavailable"], result["capacity"]) == (
+        3,
+        7,
+        10,
+    )
+    assert result["diagnostics"]["sold_status_seats"] == 3
+    assert result["diagnostics"]["reserved_status_seats"] == 3
+
+
+def test_sofa_counts_physical_places_without_double_counting():
+    group = ["0001_001_001_001", "0001_001_001_002"]
+    result = parse(
+        dict(
+            seatRows=[
+                dict(
+                    columns=[seat(1, sofa=2, group=group), seat(2, sofa=2, group=group)]
+                )
+            ]
+        )
+    )
+    assert result["capacity"] == 2 and result["available"] == 2
+
+
+@pytest.mark.parametrize("seats", [[seat(1, 99)], [seat(1), seat(1)], []])
+def test_unknown_or_duplicate_maps_rejected(seats):
+    with pytest.raises(ValueError):
+        parse(dict(seatRows=[dict(columns=seats)]))
+
+
+def test_guest_auth_only_post_and_tokens_never_retained():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if request.url.path.endswith("/auth/token"):
+            assert request.method == "POST"
+            return httpx.Response(
+                200,
+                headers={"Set-Cookie": "microservicesToken=secret"},
+                json={"result": {"token": "secret"}},
+            )
+        assert request.method == "GET"
+        if request.url.path.endswith("/seats"):
+            return httpx.Response(
+                200, json={"result": {"seatRows": [{"columns": [seat(1)]}]}}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "result": dict(
+                    id=111463,
+                    venueCode="0040",
+                    showTimeWithTimeZone="2026-10-02T22:10:00+02:00",
+                    isBookingClosed=False,
+                    isSoldOut=False,
+                )
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = probe(client, "111463", START)
+        assert not client.cookies
+    assert result["outcome"] == "success" and len(calls) == 3
+    assert "secret" not in json.dumps(result)
+
+
+def test_auth_error_body_not_saved():
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda r: httpx.Response(500, text="secret-auth-response")
+        )
+    ) as client:
+        result = probe(client, "111463", START)
+    assert result["outcome"] == "upstream_error"
+    assert "secret-auth-response" not in json.dumps(result)
+
+
+def test_only_mlociny_booking_links_accepted():
+    url = "https://www.multikino.pl/rezerwacja-biletow/podsumowanie/0040/HO00002931/111463"
+    assert booking_identity(url) == ("0040", "111463")
+    with pytest.raises(ValueError):
+        booking_identity(url.replace("0040", "0024"))
