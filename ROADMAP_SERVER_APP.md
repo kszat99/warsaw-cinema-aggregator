@@ -29,6 +29,11 @@ resolution requires same-event successful T-5/T-2 count OR booking-only observat
 before start, plus explicit post-start sales unavailability; mixed technical or
 pre-start failures remain open. No sold-out claim or fictitious recovery. Luna
 post-start checks with no pre-start proof remain unresolved historical observations.
+Deployed 874279e; 291 tests, types, strict lint and secret scan pass. Worker active,
+zero pending Luna post-start jobs. Live report identifies 29 Luna and 9 Elektronik
+episodes as expected cutoff (raw history retained). Health still flags unrelated
+incidents/misses and latest evening partial refresh: empty_unconfirmed Elektronik
+and Wisła same-day scope. Do not claim fully healthy or suppress those failures.
 
 October 5 prevention step 4: independent cinema-pilot-heartbeat timer every 5min
 reads evaluator-history.sqlite3, separate from collector DB and alert_state locks.
