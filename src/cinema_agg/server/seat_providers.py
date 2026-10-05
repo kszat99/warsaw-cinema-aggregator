@@ -11,6 +11,7 @@ CITY_CINEMAS = {
     "1096": "Cinema City Galeria Północna (Białołęka)",
     "1069": "Cinema City Janki",
 }
+MULTIKINO_CINEMAS = {"0040": "Multikino Młociny", "0013": "Multikino Złote Tarasy"}
 PROVIDERS = {
     "kinoteka": "kinoteka",
     "wisla": "msi_wisla",
@@ -19,7 +20,7 @@ PROVIDERS = {
     "elektronik": "bilety24_elektronik",
     "luna": "bilety24_luna",
     "57": "helios",
-    "0040": "multikino",
+    **dict.fromkeys(MULTIKINO_CINEMAS, "multikino"),
     "amondo": "amondo",
     **dict.fromkeys(CITY_CINEMAS, "cinema_city"),
 }
@@ -52,7 +53,7 @@ NAMES = {
     "elektronik": "Kino Elektronik",
     "luna": "Kino Luna",
     "57": "Helios Blue City",
-    "0040": "Multikino Młociny",
+    **MULTIKINO_CINEMAS,
     "amondo": "Kino Amondo",
 }
 RETRY_DELAY_MS = 30_000

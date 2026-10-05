@@ -1,10 +1,25 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-05. **Status: automatic collection enabled for 16 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and Multikino Młociny. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-05. **Status: automatic collection enabled for 17 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and Multikino Młociny/Złote Tarasy. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+October 5 Multikino expansion: Młociny reviewed with 1,568 successful scheduled
+observations and zero missed windows. Enable Złote Tarasy (0013) only as next
+venue; strict allowlist now 0040/0013, requested venue/start metadata validated.
+Same guest-session read-only API, no orders/holds, shared one-request Multikino
+dispatch group, 5s pacing, unchanged historical and T-5/T0/T+5 offsets, alerts
+and backups. Other three Multikinos still disabled. Full refresh grows from 32 to
+34 scopes (~25.5min at 45s pacing), within 30min systemd timeout. Seed upcoming
+dates and verify one durable observation before declaring deployment ready.
+VPS smoke: tomorrow 28 screenings; Resident Evil Oct 6 10:00 Warsaw, event85529,
+151 available / 4 unavailable / 155 capacity. Direct smoke helper initially used
+naive timestamp as UTC; corrected to existing production Warsaw normalization
+before validation. Production normalization unchanged. Refresh stuck threshold
+now respects max(25min, planned scopes*45s+2min), avoiding false warnings with
+34 scopes; systemd 30min limit unchanged. No wider Multikino rollout yet.
 
 October 5 evening empty-repertoire semantics: a successful adapter response with
 zero rows is day_elapsed_retained only for today's Warsaw date, with nonempty

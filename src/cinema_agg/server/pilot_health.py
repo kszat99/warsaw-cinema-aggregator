@@ -305,7 +305,9 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     if (
         latest
         and latest["status"] == "running"
-        and now - latest["started_at_ms"] > 25 * MINUTE
+        and now - latest["started_at_ms"] > max(
+            25 * MINUTE, (latest.get("planned_scopes") or 0) * 45_000 + 2 * MINUTE
+        )
     ):
         issues.append("schedule_refresh_stuck")
     if overdue:
@@ -629,7 +631,8 @@ ISSUE_HELP = {
     "Check: sudo journalctl -u cinema-pilot-refresh -n 30 --no-pager",
     "latest_refresh_failed_or_partial": "Latest refresh did not complete successfully. "
     "See cinema/date outcomes below; retained schedules may be older.",
-    "schedule_refresh_stuck": "Refresh has been running for over 25 minutes. "
+    "schedule_refresh_stuck": "Refresh exceeded its planned pacing budget "
+    "(at least 25 minutes, or 45 seconds per scope plus two minutes). "
     "Inspect cinema-pilot-refresh logs.",
     "overdue_unfinished_jobs": "Checks passed their deadline but are unfinished. "
     "Affected jobs follow; inspect worker logs.",

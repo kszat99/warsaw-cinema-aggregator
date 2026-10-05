@@ -35,6 +35,7 @@ from .multikino_probe import probe as multikino_probe
 from .seat_providers import (
     CITY_CINEMAS,
     DISPATCH_GROUPS,
+    MULTIKINO_CINEMAS,
     PROVIDER_SPACING_MS,
     PROVIDERS,
     RETRY_BUDGET_MS,
@@ -89,7 +90,7 @@ def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
         )
     if cinema_id in CITY_CINEMAS:
         return cinema_id, presentation_id(url)
-    if cinema_id == "0040":
+    if cinema_id in MULTIKINO_CINEMAS:
         return multikino_identity(url)
     if cinema_id == "57":
         return helios_identity(url)
@@ -438,9 +439,16 @@ def claim(
 
 def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
     if job.get("provider") == "multikino":
-        if job.get("cinema_id") != "0040" or job["provider_cinema"] != "0040":
+        if job.get("cinema_id") not in MULTIKINO_CINEMAS or job[
+            "provider_cinema"
+        ] != job.get("cinema_id"):
             raise ValueError("Invalid Multikino cinema")
-        return multikino_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
+        return multikino_probe(
+            client,
+            str(job["cinema_event"]),
+            job["starts_at_ms"],
+            cinema=job["provider_cinema"],
+        )
     if job.get("provider") == "helios":
         if job.get("cinema_id") != "57" or job["provider_cinema"] != HELIOS_CINEMA:
             raise ValueError("Invalid Helios cinema")

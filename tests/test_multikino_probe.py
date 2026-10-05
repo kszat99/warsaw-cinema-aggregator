@@ -114,5 +114,18 @@ def test_auth_error_body_not_saved():
 def test_only_mlociny_booking_links_accepted():
     url = "https://www.multikino.pl/rezerwacja-biletow/podsumowanie/0040/HO00002931/111463"
     assert booking_identity(url) == ("0040", "111463")
+    assert booking_identity(url.replace('0040','0013')) == ('0013','111463')
     with pytest.raises(ValueError):
         booking_identity(url.replace("0040", "0024"))
+
+
+def test_zlote_tarasy_metadata_must_match_requested_venue():
+    def handler(request):
+        if request.url.path.endswith('/auth/token'):
+            return httpx.Response(200,json={})
+        assert '/0013/' in request.url.path
+        return httpx.Response(200,json={'result':dict(id=111463,venueCode='0040',
+            showTimeWithTimeZone='2026-10-02T22:10:00+02:00')})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result=probe(client,'111463',START,cinema='0013')
+    assert result['outcome']=='invalid_data'

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .seat_providers import transport_outcome
+from .seat_providers import MULTIKINO_CINEMAS, transport_outcome
 
 ORIGIN = "https://www.multikino.pl"
 API = ORIGIN + "/api/microservice"
@@ -21,11 +21,13 @@ KNOWN = FREE | SOLD | RESERVED | {12}
 def booking_identity(url: str) -> tuple[str, str]:
     p = urlsplit(url)
     match = re.fullmatch(
-        r"/rezerwacja-biletow/podsumowanie/0040/HO[0-9]{8}/([0-9]{1,12})", p.path
+        r"/rezerwacja-biletow/podsumowanie/([0-9]{4})/HO[0-9]{8}/([0-9]{1,12})", p.path
     )
     if p.scheme != "https" or p.netloc != "www.multikino.pl" or not match:
-        raise ValueError("Unapproved Mlociny booking identity")
-    return "0040", match[1]
+        raise ValueError("Unapproved Multikino booking identity")
+    if match[1] not in MULTIKINO_CINEMAS:
+        raise ValueError("Multikino venue not enabled")
+    return match[1], match[2]
 
 
 def parse(data: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +88,9 @@ def parse(data: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]:
+def probe(
+    client: httpx.Client, event: str, starts_at_ms: int, *, cinema: str = "0040"
+) -> dict[str, Any]:
     result: dict[str, Any] = dict(
         available=None, unavailable=None, capacity=None, http_status=None, cooldown_ms=0
     )
@@ -94,7 +98,7 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
     response = None
     client.cookies.clear()
     try:
-        if not re.fullmatch(r"[0-9]{1,12}", event):
+        if cinema not in MULTIKINO_CINEMAS or not re.fullmatch(r"[0-9]{1,12}", event):
             raise ValueError("Invalid session ID")
         # Same anonymous guest endpoint used by the public booking app. Tokens
         # live only in this client's cookie jar and are never persisted or logged.
@@ -105,7 +109,7 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
         response.raise_for_status()
         phase = "screening"
         response = client.get(
-            API + "/showings/cinemas/0040/showings/" + event,
+            API + "/showings/cinemas/" + cinema + "/showings/" + event,
             follow_redirects=False,
             timeout=20,
         )
@@ -115,7 +119,7 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
         start = datetime.fromisoformat(details["showTimeWithTimeZone"])
         if (
             str(details["id"]) != event
-            or details["venueCode"] != "0040"
+            or details["venueCode"] != cinema
             or start.tzinfo is None
             or int(start.timestamp() * 1000) != starts_at_ms
         ):
@@ -132,7 +136,7 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
             return result
         phase = "seat_map"
         response = client.get(
-            API + "/booking/Session/0040/" + event + "/seats",
+            API + "/booking/Session/" + cinema + "/" + event + "/seats",
             follow_redirects=False,
             timeout=20,
         )
