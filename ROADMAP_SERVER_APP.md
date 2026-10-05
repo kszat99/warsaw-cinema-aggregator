@@ -6,6 +6,20 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 full near-term schedule coverage: separate explicit SCHEDULE_CINEMAS
+from seat PROVIDERS. Routine refresh now covers all 23 configured venues for today
+and tomorrow, including schedule-only Muranów, Iluzjon and Ujazdowski. These three
+remain excluded from seat planning and dispatch. Existing validation, quarantined
+count drops, retained previous schedules, alert reporting and shared refresh lock
+apply unchanged. Live VPS adapter smoke for Oct 6: Muranów 11, Iluzjon 4,
+Ujazdowski 1; validated absolute booking/detail links. Full run grows from 40 to
+46 scopes (~33.75min spacing, plus requests); retain 40min service timeout and
+scope-based stuck warning (~36.5min). Monitor duration before widening horizon;
+do not put 14 days into this frequent run. Deployment/seed evidence pending.
+Next gap: separately paced 14-day horizon ingestion, then cached poster enrichment,
+then database-backed availability API. Public legacy website unchanged.
+
+
 October 5 website/API data design: [WEBSITE_DATA_SPEC.md](WEBSITE_DATA_SPEC.md)
 reviews the actual public page and source, maps every existing displayed field and
 control to storage/API support, and defines new availability states. Preserve movie
@@ -703,6 +717,10 @@ Each: symptom/impact -> read-only evidence -> likely causes -> safe mitigation -
 Incident notes include detection/acknowledgement/recovery times, impact, timeline, contributing factors, resolution and prevention tasks. Practise a simulated incident and restore drill, explicitly labelled as exercises. Calculate MTTD/MTTR only from recorded events with definitions/sample sizes; do not claim drills are production incidents.
 
 ## 10. API and mobile contract
+
+Near-term schedule ingestion covers all 23 venues; seat tracking covers 20.
+The 14-day horizon and background poster enrichment remain migration gates before
+replacing the public page's data source.
 
 Detailed parity, data meanings, display states, gaps and implementation acceptance
 examples: [Website data and display specification](WEBSITE_DATA_SPEC.md). Treat this

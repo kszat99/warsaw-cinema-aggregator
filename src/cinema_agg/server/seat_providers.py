@@ -61,6 +61,9 @@ NAMES = {
     "57": "Helios Blue City",
     **MULTIKINO_CINEMAS,
     "amondo": "Kino Amondo",
+    "muranow": "Kinomuranów",
+    "iluzjon": "Kino Iluzjon",
+    "ujazdowski": "Kino Ujazdowski",
 }
 RETRY_DELAY_MS = 30_000
 # Kinoteka/City reserve their request budgets. Wisla's 120s reserve prevents

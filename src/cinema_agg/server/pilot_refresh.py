@@ -1,4 +1,4 @@
-"""Linux-only refresh owner for all explicitly enabled pilot cinemas."""
+"""Linux-only refresh owner for all explicitly enabled schedule cinemas."""
 
 import asyncio
 import importlib
@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from .collector import WARSAW, collect, make_fetch, now_ms
 from .database import database_engine, require_schema
-from .seat_providers import PROVIDERS
+from .schedule_sources import SCHEDULE_CINEMAS
 from .settings import Settings
 
 
@@ -54,7 +54,7 @@ def main() -> None:
             ) as client:
                 return await collect(
                     path,
-                    list(PROVIDERS),
+                    list(SCHEDULE_CINEMAS),
                     [today, today + timedelta(days=1)],
                     make_fetch(client),
                 )
