@@ -67,6 +67,36 @@ def test_prestart_unavailability_is_not_expected_cutoff(engine,tmp_path):
     assert incident['expected_cutoff'] is False
 
 
+def test_booking_only_prestart_proves_explicit_poststart_cutoff(engine,tmp_path,monkeypatch):
+    from cinema_agg.server.seat_pilot import PROVIDER_OFFSETS
+    from cinema_agg.server.pilot_health import render
+    monkeypatch.setitem(PROVIDER_OFFSETS,'bilety24_luna',(-5,0))
+    with engine.begin() as db:
+        db.execute(text("UPDATE screenings SET cinema_id='luna',booking_url="
+                        "'https://kinoluna.bilety24.pl/kup-bilety/?id=123'"))
+    plan(engine,NOW)
+    observation(engine,NOW,'availability_only')
+    observation(engine,NOW+5*MINUTE,'invalid_data')
+    with engine.begin() as db:
+        db.execute(text("UPDATE seat_observations SET http_status=200,diagnostics_json=:d "
+                        "WHERE outcome='invalid_data'"),
+                   {'d':'{"response_text":"Sprzedaż nie jest aktywna."}'})
+    data=report(tmp_path/'seats.sqlite3',NOW+6*MINUTE)
+    assert data['seat_incidents'][0]['expected_cutoff'] is True
+    assert 'seat_incident_open' not in data['issues']
+    assert 'seat_errors_in_window' not in data['issues']
+    assert 'None available' not in render(data)
+    with engine.connect() as db:
+        assert db.execute(text("SELECT outcome FROM seat_observations WHERE outcome='invalid_data'")).scalar_one()=='invalid_data'
+
+
+def test_saved_sales_text_does_not_reclassify_transport_errors():
+    from cinema_agg.server.seat_incidents import classify_saved_availability
+    row=dict(provider='bilety24_luna',outcome='network_error',http_status=200,
+             diagnostics_json='{"response_text":"Sprzedaż nie jest aktywna"}')
+    assert classify_saved_availability(row)['outcome']=='network_error'
+
+
 def test_poststart_cutoff_without_prestart_counts_remains_open(engine,tmp_path,monkeypatch):
     from cinema_agg.server.seat_pilot import PROVIDER_OFFSETS
     monkeypatch.setitem(PROVIDER_OFFSETS,'msi_wisla',(-5,0,5))

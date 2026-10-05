@@ -379,12 +379,12 @@ def test_luna_schedule_uses_reduced_availability_offsets(engine):
     with engine.connect() as db:
         assert set(
             db.execute(text("SELECT offset_minutes FROM seat_jobs")).scalars()
-        ) == {-5, 0, 5}
+        ) == {-5}
         assert (
             db.execute(text("SELECT DISTINCT provider FROM seat_jobs")).scalar_one()
             == "bilety24_luna"
         )
     from cinema_agg.server.seat_providers import OFFSETS, DISPATCH_GROUPS
 
-    assert OFFSETS["bilety24_luna"] == (-1440, -360, -60, -5, 0, 5)
+    assert OFFSETS["bilety24_luna"] == (-1440, -360, -60, -5)
     assert DISPATCH_GROUPS["bilety24"] == ("bilety24_elektronik", "bilety24_luna")

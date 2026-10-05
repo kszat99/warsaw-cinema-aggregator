@@ -10,6 +10,32 @@ from .schedule_changes import WARSAW
 from .seat_providers import EXPECTED_CUTOFF_OUTCOMES, cinema_name
 
 
+def classify_saved_availability(row: Any) -> dict[str, Any]:
+    """Correct report interpretation from explicit evidence; raw rows stay unchanged."""
+    result = dict(row)
+    if result["outcome"] not in {"invalid_data", "data_validation_error"}:
+        return result
+    if result.get("http_status") != 200:
+        return result
+    phrases = {
+        "bilety24_luna": "Sprzedaż nie jest aktywna",
+        "bilety24_elektronik": "Sprzedaż nie jest aktywna",
+        "msi_atlantic": "Aktualnie nie jest prowadzona rezerwacja i sprzedaż on-line",
+    }
+    phrase = phrases.get(result["provider"])
+    details = json.loads(result.get("diagnostics_json") or "{}")
+    if phrase and phrase.casefold() in details.get("response_text", "").casefold():
+        details.update(
+            original_outcome=result["outcome"],
+            original_reason=details.get("reason"),
+            reason="Provider explicitly reports ticket sales unavailable",
+            provider_message=phrase,
+            sold_out_confirmed=False,
+        )
+        result.update(outcome="sales_unavailable", diagnostics_json=json.dumps(details))
+    return result
+
+
 def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
     rows = connection.execute(
         text(
@@ -28,7 +54,8 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     active: dict[tuple[str, str, str, int], dict[str, Any]] = {}
     last_success: dict[tuple[str, str, str, int], dict[str, Any]] = {}
-    for row in rows:
+    for saved_row in rows:
+        row = classify_saved_availability(saved_row)
         key = (
             row["provider"],
             row["provider_cinema"],
@@ -36,8 +63,7 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
             row["starts_at_ms"],
         )
         if row["outcome"] in {"success", "availability_only"}:
-            if row["outcome"] == "success":
-                last_success[key] = dict(row)
+            last_success[key] = dict(row)
             incident = active.pop(key, None)
             if incident is not None:
                 incident["recovery"] = dict(row)
@@ -201,6 +227,13 @@ def incident_message(incident: dict[str, Any]) -> str:
         )
     )
     page = str(details.get("response_text", ""))
+    if details.get("provider_message"):
+        lines.append("Page says: " + safe_label(str(details["provider_message"])))
+    if details.get("original_outcome"):
+        lines.append(
+            "Historical classification corrected from saved response; "
+            "original database record retained."
+        )
     if "Sprzedaż biletów dla wybranego wydarzenia jest niedostępna" in page:
         lines.append(
             "Page says: ticket sales for this event are unavailable. Sold-out "

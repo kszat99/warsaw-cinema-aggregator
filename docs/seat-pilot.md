@@ -184,6 +184,16 @@ shows its latest attempt and flags failed/stale attempts (over 25 minutes).
 
 ### Telegram delivery
 
+October 5 cutoff policy: Luna routine observations end at T-5; other providers
+retain their current timings (see roadmap evidence table). Elektronik remains
+T0/T+5 because festival events have remained bookable after start. Explicit
+inactive-sales wording is availability evidence, not a validation/transport error.
+Expected post-start closure only retires alerts with a successful T-5/T-2 check
+of the same event/start. Unnumbered booking availability qualifies without inventing
+seat counts. Early unavailability and technical failures stay visible. Historical
+saved validation outcomes are reinterpreted in reports only where explicit HTTP-200
+response text proves sales unavailable; raw database observations are unchanged.
+
 Seat failures now use screening-specific incidents (provider cinema ID, event ID
 and exact start time). Consecutive failed scheduled attempts belong to one incident;
 the next scheduled success for that same identity resolves it. Diagnostics and

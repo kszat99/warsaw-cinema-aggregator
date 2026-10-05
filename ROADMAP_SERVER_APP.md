@@ -6,6 +6,30 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 cutoff evidence review / sales classification:
+| Provider | Latest routine observation | Evidence and qualification |
+| --- | --- | --- |
+| Luna | T-5 | 35 inactive responses at T0 and 35 at T+5; 33 successful pre-start booking observations. Remove future unattempted T0/+5 jobs. |
+| Elektronik | T+5 retained | 11 inactive responses at each T0/+5 but four festival events still open at +5. Two events inactive already at T-15/-5; no universal cutoff. |
+| Wisła | T-2 | 71 successful T-2 counts; early unavailability remains visible. |
+| Atlantic | T-5 | 61 successful final counts; one event unavailable from T-60, not an expected start-time cutoff. |
+| Amondo | T-2 | 14 successful final counts; three earlier experiment events absent at T0/+5. |
+| Kultura | T+5 | 26 successful final counts, one session-expired response; insufficient closure evidence. |
+| Cinema City | T+10 | 1,740 successful post-start counts across configured venues. |
+| Kinoteka | T+40 | 230 successful late counts. |
+| Helios | T+5 | 107 successful final counts, one upstream error. |
+| Multikino Młociny | T+5 | 149 successful final counts. |
+
+Counts are observations, not independent screenings or guarantees of exact closing
+minute. Other historical offsets retained. Recognise Bilety24 inactive-sales and
+Atlantic online-sales-disabled messages. Interpret historical HTTP-200 validation
+failures from saved explicit text without changing stored outcomes/diagnostics.
+Reports expose original attempt outcome counts separately. Expected-cutoff alert
+resolution requires same-event successful T-5/T-2 count OR booking-only observation
+before start, plus explicit post-start sales unavailability; mixed technical or
+pre-start failures remain open. No sold-out claim or fictitious recovery. Luna
+post-start checks with no pre-start proof remain unresolved historical observations.
+
 October 5 prevention step 4: independent cinema-pilot-heartbeat timer every 5min
 reads evaluator-history.sqlite3, separate from collector DB and alert_state locks.
 Alerts record started/success/failed locally (30-day retention). Heartbeat reports

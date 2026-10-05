@@ -33,7 +33,14 @@ def check_sales_message(response: httpx.Response) -> None:
     soup = BeautifulSoup(response.text, "lxml")
     for node in soup.select("script, style"):
         node.decompose()
-    if SALES_MESSAGE in soup.get_text(" ", strip=True):
+    visible = soup.get_text(" ", strip=True)
+    if any(
+        message.casefold() in visible.casefold()
+        for message in (
+            SALES_MESSAGE,
+            "Aktualnie nie jest prowadzona rezerwacja i sprzedaż on-line",
+        )
+    ):
         raise SalesUnavailable("Provider explicitly reports ticket sales unavailable")
 
 

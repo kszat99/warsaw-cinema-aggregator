@@ -31,7 +31,7 @@ OFFSETS = {
     "msi_atlantic": (*HISTORY_OFFSETS, -5),
     "msi_kultura": (*HISTORY_OFFSETS, -5, 0, 5),
     "bilety24_elektronik": (*HISTORY_OFFSETS, -5, 0, 5),
-    "bilety24_luna": (-1440, -360, -60, -5, 0, 5),
+    "bilety24_luna": (-1440, -360, -60, -5),
     "helios": (*HISTORY_OFFSETS, -5, 0, 5),
     "multikino": (*HISTORY_OFFSETS, -5, 0, 5),
     "amondo": (*HISTORY_OFFSETS, -5, -2),
@@ -40,6 +40,8 @@ EXPECTED_CUTOFF_OUTCOMES = {
     "msi_wisla": {"sales_unavailable"},
     "msi_atlantic": {"sales_unavailable"},
     "amondo": {"listing_absent", "sales_unavailable"},
+    "bilety24_luna": {"sales_unavailable"},
+    "bilety24_elektronik": {"sales_unavailable"},
 }
 NAMES = {
     "kinoteka": "Kinoteka",

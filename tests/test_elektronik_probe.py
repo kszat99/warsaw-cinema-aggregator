@@ -83,6 +83,9 @@ def test_missing_or_wrong_event_controls_are_not_availability(html):
 
 
 def test_explicit_unavailability_and_http_failures_are_distinct():
+    inactive = run("Sprzedaż nie jest aktywna.")
+    assert inactive['outcome'] == 'sales_unavailable'
+    assert inactive['diagnostics']['sold_out_confirmed'] is False
     assert run("Brak dostępnych biletów")["outcome"] == "sales_unavailable"
     assert (
         run("Wszystkie bilety zostały wyprzedane")["diagnostics"]["sold_out_confirmed"]

@@ -66,6 +66,7 @@ def probe(
                 phrase
                 for phrase in (
                     "Sprzedaż internetowa zakończona",
+                    "Sprzedaż nie jest aktywna",
                     "Brak dostępnych biletów",
                     "Wszystkie bilety zostały wyprzedane",
                 )

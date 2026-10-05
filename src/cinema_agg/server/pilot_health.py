@@ -4,6 +4,7 @@ import argparse
 import json
 import shutil
 import sqlite3
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from .backups import candidates
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_health, latest_heartbeat
 from .offsite import health as offsite_health
-from .seat_incidents import incidents
+from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
 from .settings import Settings
 
@@ -214,6 +215,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         for attempt_id in incident["failed_attempt_ids"]
     }
     for attempt_row in attempts:
+        attempt_row.update(classify_saved_availability(attempt_row))
         for incident in seat_incidents:
             if attempt_row["attempt_id"] in incident["failed_attempt_ids"]:
                 attempt_row["schedule_changed"] = incident.get(
@@ -231,6 +233,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             attempt_row["later_recovery"] = recovery_by_attempt[
                 attempt_row["attempt_id"]
             ]
+    raw_outcomes = outcomes
+    outcomes = dict(
+        Counter(a["outcome"] for a in attempts if a["purpose"] == "scheduled")
+    )
     eligible = [j for j in jobs if j["state"] not in excluded]
     settled = [j for j in eligible if j["deadline_ms"] < now]
     countable = [
@@ -372,6 +378,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "notifications": notifications,
         "storage": storage,
         "external_heartbeat": heartbeat,
+        "raw_attempt_outcomes": raw_outcomes,
         "alert_evaluator": evaluator,
         "offsite_backup": offsite,
         "seat_incidents": seat_incidents,
@@ -832,9 +839,13 @@ def render(data: dict[str, Any]) -> str:
                 f"screening {local_time(incident['starts_at_ms'])}"
             )
             lines.append(
-                f"    Last pre-start count: {local_time(prior['attempted_at_ms'])} | "
-                f"{prior['available']} available / {prior['capacity']} capacity. "
-                "Historical observations retained; no recovery claimed."
+                f"    Last pre-start check: {local_time(prior['attempted_at_ms'])} | "
+                + (
+                    f"{prior['available']} available / {prior['capacity']} capacity. "
+                    if prior["outcome"] == "success"
+                    else "Booking option available; seat counts not exposed. "
+                )
+                + "Historical observations retained; no recovery claimed."
             )
             continue
         recovery = incident["recovery"]
