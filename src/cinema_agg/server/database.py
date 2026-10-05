@@ -1,17 +1,29 @@
 """Explicit migrations and short SQLite transactions; API connections are read-only."""
 
+import json
 import logging
+import os
 import sqlite3
+import sys
+import time
+import traceback
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
 SCHEMA_REVISION = "0010_schedule_changes"
 BUSY_TIMEOUT_MS = 5000
+
+
+def _timing(event_name: str, **fields: object) -> None:
+    # No SQL, paths, connection URLs, parameters or exception messages.
+    logging.getLogger(__name__).warning(
+        json.dumps({"event": event_name, "pid": os.getpid(), **fields})
+    )
 
 
 class SchemaUnavailable(Exception):
@@ -69,10 +81,25 @@ def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engi
 
     @event.listens_for(engine, "begin")
     def begin(connection: Connection) -> None:
+        started = time.monotonic()
+        frames = traceback.extract_stack(sys._getframe(), limit=18)
+        caller = next(
+            (f"{Path(frame.filename).stem}.{frame.name}" for frame in reversed(frames)
+             if "cinema_agg" in frame.filename and frame.name != "begin"
+             and Path(frame.filename).name != "database.py"),
+            "database",
+        )
+        fields = {"caller": caller, "mode": "read" if readonly else "write"}
         # Explicit transactions also cover SELECTs/DDL on Python's legacy sqlite driver.
         for attempt in range(3):
             try:
                 connection.exec_driver_sql("BEGIN" if readonly else "BEGIN IMMEDIATE")
+                waited = round((time.monotonic() - started) * 1000, 1)
+                connection.info["transaction_timing"] = {
+                    **fields, "started": time.monotonic(), "ending": "abandoned",
+                }
+                if waited >= 100:
+                    _timing("database_lock_acquired", wait_ms=waited, **fields)
                 return
             except OperationalError as exc:
                 code = getattr(exc.orig, "sqlite_errorcode", None)
@@ -82,11 +109,42 @@ def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engi
                     or code & 255 != sqlite3.SQLITE_BUSY
                     or attempt == 2
                 ):
+                    _timing("database_lock_failed", wait_ms=round(
+                        (time.monotonic() - started) * 1000, 1), **fields)
                     raise
                 # Retry acquisition only, before any transactional work occurs.
                 logging.getLogger(__name__).warning(
                     "database_write_lock_wait retry=%s max_retries=2", attempt + 1
                 )
+
+    @event.listens_for(engine, "commit")
+    def committing(connection: Connection) -> None:
+        timing = connection.info.get("transaction_timing")
+        if timing:
+            timing["ending"] = "commit"
+
+    @event.listens_for(engine, "rollback")
+    def rolling_back(connection: Connection) -> None:
+        timing = connection.info.get("transaction_timing")
+        if timing:
+            timing["ending"] = "rollback"
+
+    @event.listens_for(engine, "handle_error")
+    def failed(context: object) -> None:
+        connection = getattr(context, "connection", None)
+        if connection is not None:
+            timing = connection.info.get("transaction_timing")
+            if timing:
+                timing["failed"] = True
+
+    @event.listens_for(engine, "checkin")
+    def completed(dbapi_connection: object, record: ConnectionPoolEntry) -> None:
+        info = record.info
+        timing = info.pop("transaction_timing", None)
+        if timing:
+            elapsed = round((time.monotonic() - timing.pop("started")) * 1000, 1)
+            if elapsed >= 250 or timing.get("failed"):
+                _timing("database_transaction_finished", duration_ms=elapsed, **timing)
 
     return engine
 

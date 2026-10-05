@@ -1,10 +1,66 @@
 import sqlite3
 import threading
 import time
+import json
 from sqlalchemy import event, text
 from cinema_agg.server.database import database_engine, migrate
 from cinema_agg.server.seat_pilot import latest_snapshot_id
 from cinema_agg.server import database
+
+
+def test_timing_includes_commit_wait_without_sql_or_path(tmp_path, caplog):
+    path = tmp_path / "private-database.sqlite3"
+    migrate(path)
+    reader = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT heartbeat_ms FROM seat_worker_status").fetchall()
+    engine = database_engine(path, readonly=False)
+
+    def release_reader():
+        time.sleep(0.35)
+        reader.execute("ROLLBACK")
+
+    thread = threading.Thread(target=release_reader)
+    thread.start()
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE seat_worker_status SET heartbeat_ms=987 WHERE id=1"))
+        events = [json.loads(r.message) for r in caplog.records
+                  if r.message.startswith('{"event":')]
+        finished = next(e for e in events if e['event'] == 'database_transaction_finished')
+        assert finished['ending'] == 'commit'
+        assert finished['duration_ms'] >= 250
+        assert finished['mode'] == 'write'
+        assert finished['pid'] > 0
+        assert 'private-database' not in caplog.text
+        assert 'UPDATE seat_worker_status' not in caplog.text
+    finally:
+        thread.join()
+        reader.close()
+        engine.dispose()
+
+
+def test_exhausted_lock_logs_acquisition_failure(tmp_path, monkeypatch, caplog):
+    import pytest
+    from sqlalchemy.exc import OperationalError
+    path = tmp_path / "db.sqlite3"
+    migrate(path)
+    monkeypatch.setattr(database, 'BUSY_TIMEOUT_MS', 10)
+    blocker = sqlite3.connect(path, isolation_level=None)
+    blocker.execute('BEGIN IMMEDIATE')
+    engine = database_engine(path, readonly=False)
+    try:
+        with pytest.raises(OperationalError):
+            with engine.begin():
+                pass
+        events = [json.loads(r.message) for r in caplog.records
+                  if r.message.startswith('{"event":')]
+        assert any(e['event'] == 'database_lock_failed' and e['mode'] == 'write'
+                   for e in events)
+    finally:
+        blocker.execute('ROLLBACK')
+        blocker.close()
+        engine.dispose()
 
 
 def test_connection_setup_retries_exclusive_lock(tmp_path, monkeypatch):

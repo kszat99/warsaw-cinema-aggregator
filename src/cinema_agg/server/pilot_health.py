@@ -201,11 +201,12 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     )
                 ).mappings()
             ]
-            for notification in notifications:
-                evidence = json.loads(notification.pop("evidence") or "{}")
-                notification["delivery"] = evidence.get("delivery", {})
     finally:
         engine.dispose()
+    # Decode retained evidence only after releasing the read transaction.
+    for notification in notifications:
+        evidence = json.loads(notification.pop("evidence") or "{}")
+        notification["delivery"] = evidence.get("delivery", {})
     excluded = {"superseded", "identity_conflict", "cutoff_skipped"}
     recovery_by_attempt = {
         attempt_id: incident["recovery"]

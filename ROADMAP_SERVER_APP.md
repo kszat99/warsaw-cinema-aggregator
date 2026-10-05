@@ -1,10 +1,31 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-01. **Status: automatic seat collection deployed for Kinoteka, all seven configured Cinema City venues, Novekino Wisła, Novekino Atlantic and Amondo (11 venues).**
+Updated: 2026-10-05. **Status: automatic collection enabled for 16 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and Multikino Młociny. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+October 5 reliability investigation / prevention step 1:
+- Three worker exits (Oct 3 14:55, Oct 4 11:40, Oct 5 09:45 Warsaw) and an
+  interrupted Oct 4 morning refresh explicitly report SQLite database lock failures.
+  Five alert evaluator OperationalErrors coincide with four 30–45 minute heartbeat
+  gaps. Heartbeat is currently sent after evaluation; every attempted ping succeeded.
+- Instrument transaction acquisition waits (>=100ms), exhausted acquisition, and
+  transaction duration (>=250ms or failure), including commit wait. Structured
+  journal events contain PID, application caller, read/write mode and durations;
+  no SQL, parameters, file paths or exception messages. Connection-setup retries
+  retain their existing diagnostic. Short transactions do not emit timing events.
+- Release health-report read transaction before decoding notification evidence.
+  This is a limited reduction, not a claim that all report queries are fast.
+- Next: use live timings to identify long readers/writers; shorten transactions,
+  evaluate WAL/write coordination with backup compatibility; isolate failed worker
+  tasks and retry idempotent saves; separate monitoring health signals; recognise
+  inactive-sales messages; investigate Cinema City queue misses. These later
+  prevention steps are not implemented by the instrumentation change.
+- Do not remove failed observations or label inactive sales as sold out. Weekend
+  Elektronik pages were inactive even at T-15/T-5 for two events, so do not infer
+  one universal cutoff. Keep legacy public-site collection unchanged.
 
 October 1 schedule-change handling (schema 0010_schedule_changes): published accepted
 cinema/date scopes reconcile pending seat jobs against exact booking identity/start.
