@@ -111,12 +111,14 @@ def test_auth_error_body_not_saved():
     assert "secret-auth-response" not in json.dumps(result)
 
 
-def test_only_mlociny_booking_links_accepted():
+def test_only_configured_multikino_booking_links_accepted():
     url = "https://www.multikino.pl/rezerwacja-biletow/podsumowanie/0040/HO00002931/111463"
     assert booking_identity(url) == ("0040", "111463")
     assert booking_identity(url.replace('0040','0013')) == ('0013','111463')
+    for venue in ["0024", "0025", "0052"]:
+        assert booking_identity(url.replace("0040", venue)) == (venue, "111463")
     with pytest.raises(ValueError):
-        booking_identity(url.replace("0040", "0024"))
+        booking_identity(url.replace("0040", "9999"))
 
 
 def test_zlote_tarasy_metadata_must_match_requested_venue():

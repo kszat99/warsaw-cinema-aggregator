@@ -408,6 +408,8 @@ def claim(
                     "AND offset_minutes IN (-5,-2) "
                     "THEN 0 WHEN purpose='scheduled' AND provider='cinema_city' "
                     "AND offset_minutes=10 THEN 1 "
+                    "WHEN purpose='scheduled' AND provider='multikino' "
+                    "AND offset_minutes=5 THEN 1 "
                     "WHEN purpose='scheduled' AND offset_minutes>=0 THEN 2 "
                     "ELSE 3 END, deadline_ms, id LIMIT 1"
                 ).bindparams(bindparam("allowed", expanding=True)),

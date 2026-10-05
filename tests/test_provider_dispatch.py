@@ -111,3 +111,22 @@ def test_final_city_check_precedes_historical_backlog_with_earlier_deadline(engi
     finish(engine,job,result(),NOW+100)
     job=claim(engine,NOW+5100,dispatch_group='cinema_city')
     assert job['id']=='final'
+
+
+def test_multikino_venues_share_pacing_and_protect_final_window(engine):
+    prepare(engine)
+    with engine.begin() as db:
+        original = dict(db.execute(text("SELECT * FROM seat_jobs LIMIT 1")).mappings().one())
+        db.execute(text("UPDATE seat_jobs SET state='superseded'"))
+        db.execute(text("INSERT INTO seat_provider_status(provider,cooldown_until_ms,activated_at_ms) VALUES ('multikino',0,:now)"), {'now': NOW})
+        for identity, venue, offset, deadline in [('history', '0024', -60, NOW+60000), ('final', '0025', 5, NOW+120000), ('prestart', '0052', -5, NOW+120000)]:
+            values = {**original, 'id': identity, 'provider': 'multikino', 'cinema_id': venue, 'provider_cinema': venue, 'cinema_event': identity, 'state': 'pending', 'offset_minutes': offset, 'deadline_ms': deadline, 'due_at_ms': NOW}
+            columns = list(values)
+            db.execute(text('INSERT INTO seat_jobs ('+','.join(columns)+') VALUES ('+','.join(':'+k for k in columns)+')'), values)
+    job = claim(engine, NOW, dispatch_group='multikino')
+    assert job['id'] == 'prestart'
+    assert claim(engine, NOW, dispatch_group='multikino') is None
+    finish(engine, job, result(), NOW+100)
+    assert claim(engine, NOW+5099, dispatch_group='multikino') is None
+    job = claim(engine, NOW+5100, dispatch_group='multikino')
+    assert job['id'] == 'final'

@@ -1,10 +1,22 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-05. **Status: automatic collection enabled for 17 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and Multikino Młociny/Złote Tarasy. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-05. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+October 5 full Multikino rollout: enable Targówek (0024), Wola Park (0025),
+Reduta (0052), alongside Młociny and Złote Tarasy. All share one dispatch group,
+one check in flight and 5s completion-to-next-claim spacing, shared cooldowns,
+existing bounded retries and unchanged observation offsets. Protect T-5 first,
+Multikino final T+5 second, other post-start checks third and historical snapshots
+fourth; earliest deadline within each tier. No extra simultaneous provider calls.
+Full refresh now 40 scopes (~29.25min spacing alone); increase timeout to 40min
+rather than interrupt healthy refreshes near 30min. Dynamic stuck threshold remains
+scope-based (~32min). Queue saturation can still cause misses; inspect actual burst
+metrics before changing pacing. Deployment/seed verification pending.
+
 
 October 5 Multikino expansion: Młociny reviewed with 1,568 successful scheduled
 observations and zero missed windows. Enable Złote Tarasy (0013) only as next

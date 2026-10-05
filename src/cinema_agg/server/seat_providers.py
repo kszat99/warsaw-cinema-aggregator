@@ -11,7 +11,13 @@ CITY_CINEMAS = {
     "1096": "Cinema City Galeria Północna (Białołęka)",
     "1069": "Cinema City Janki",
 }
-MULTIKINO_CINEMAS = {"0040": "Multikino Młociny", "0013": "Multikino Złote Tarasy"}
+MULTIKINO_CINEMAS = {
+    "0040": "Multikino Młociny",
+    "0013": "Multikino Złote Tarasy",
+    "0024": "Multikino Targówek",
+    "0025": "Multikino Wola Park",
+    "0052": "Multikino Reduta",
+}
 PROVIDERS = {
     "kinoteka": "kinoteka",
     "wisla": "msi_wisla",
