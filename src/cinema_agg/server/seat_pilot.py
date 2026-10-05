@@ -405,7 +405,10 @@ def claim(
                     "WHERE cooldown_until_ms<=:now) "
                     "ORDER BY CASE WHEN purpose='scheduled' "
                     "AND offset_minutes IN (-5,-2) "
-                    "THEN 0 ELSE 1 END, deadline_ms, id LIMIT 1"
+                    "THEN 0 WHEN purpose='scheduled' AND provider='cinema_city' "
+                    "AND offset_minutes=10 THEN 1 "
+                    "WHEN purpose='scheduled' AND offset_minutes>=0 THEN 2 "
+                    "ELSE 3 END, deadline_ms, id LIMIT 1"
                 ).bindparams(bindparam("allowed", expanding=True)),
                 {"now": now, "diagnostic": int(diagnostic_only), "allowed": allowed},
             )
@@ -836,9 +839,11 @@ def main() -> None:
         last_full_plan = last_plan
 
         def execute_job(job: Mapping[str, Any]) -> dict[str, Any]:
+            started = clock_ms()
             with httpx.Client(timeout=20, follow_redirects=False) as client:
                 result = probe(client, job)
-            saved = save_observation(engine, job, result, clock_ms())
+            fetched = clock_ms()
+            saved = save_observation(engine, job, result, fetched)
             print(
                 json.dumps(
                     {
@@ -848,6 +853,11 @@ def main() -> None:
                         "cinema_id": job["cinema_id"],
                         "dispatch_group": job.get("dispatch_group"),
                         "saved": saved,
+                        "queue_delay_ms": max(0, started - job["due_at_ms"]),
+                        "request_duration_ms": fetched - started,
+                        "save_duration_ms": clock_ms() - fetched,
+                        "offset_minutes": job["offset_minutes"],
+                        "deadline_remaining_at_start_ms": job["deadline_ms"] - started,
                         **result,
                     }
                 ),

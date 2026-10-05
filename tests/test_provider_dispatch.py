@@ -93,3 +93,21 @@ def test_empty_group_does_not_crash_or_claim_other_provider(engine):
     assert claim(engine, NOW, dispatch_group="novekino") is None
     assert claim(engine, NOW, dispatch_group="cinema_city") is None
     assert claim(engine, NOW, dispatch_group="kinoteka") is not None
+
+
+def test_final_city_check_precedes_historical_backlog_with_earlier_deadline(engine):
+    prepare(engine)
+    with engine.begin() as db:
+        original = dict(db.execute(text("SELECT * FROM seat_jobs WHERE provider='cinema_city' LIMIT 1")).mappings().one())
+        db.execute(text("UPDATE seat_jobs SET state='superseded'"))
+        for identity,offset,deadline in [('history',-60,NOW+60000),('final',10,NOW+120000),('prestart',-5,NOW+120000)]:
+            values={**original,'id':identity,'cinema_event':identity,'state':'pending',
+                    'offset_minutes':offset,'deadline_ms':deadline,'due_at_ms':NOW}
+            columns=list(values)
+            db.execute(text('INSERT INTO seat_jobs ('+','.join(columns)+') VALUES ('+
+                            ','.join(':'+k for k in columns)+')'),values)
+    job=claim(engine,NOW,dispatch_group='cinema_city')
+    assert job['id']=='prestart'
+    finish(engine,job,result(),NOW+100)
+    job=claim(engine,NOW+5100,dispatch_group='cinema_city')
+    assert job['id']=='final'

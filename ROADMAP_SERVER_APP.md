@@ -6,6 +6,21 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 Cinema City queue investigation: historical missed windows cluster in
+same-time bursts, chiefly T+5/+10, plus one interrupted request during database
+crash. Successful request median 455ms / p95 1590ms / max 18.9s; serial pacing
+and dispatch overhead mean ~6–7s per completed job. Oct 5 14:30 had 18 T0/+10
+jobs in a two-minute window, one T0 never attempted. Missing attempts do not
+prove provider errors. Exact attribution for older unattempted jobs is unavailable.
+Protect pre-start -5/-2 first, Cinema City final +10 second, other post-start
+third, historical jobs fourth; retain earliest deadline within each tier. This
+can defer historical work under sustained load; no throughput guarantee. Keep
+one City request in flight and 5s spacing; no extra requests or widened windows.
+Structured observation logs now split queue delay, request duration, save duration
+and deadline budget at start. Existing missed history remains unchanged. Next:
+observe burst metrics after planner fixes; evaluate bounded load spreading only
+if remaining misses justify it, then handle empty evening repertoire semantics.
+
 October 5 cutoff evidence review / sales classification:
 | Provider | Latest routine observation | Evidence and qualification |
 | --- | --- | --- |
