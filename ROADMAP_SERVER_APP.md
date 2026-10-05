@@ -6,6 +6,19 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 website/API data design: [WEBSITE_DATA_SPEC.md](WEBSITE_DATA_SPEC.md)
+reviews the actual public page and source, maps every existing displayed field and
+control to storage/API support, and defines new availability states. Preserve movie
+posters/runtime, language/tags, dates, all-dates title search, multi-cinema selection,
+booking links and external email-alert form. Public seat data separates latest valid
+provider evidence, last numeric counts, latest completed attempt and scheduled
+coverage; null never means zero, unavailable never means purchased, started never
+means sales closed. Before page cutover, address 23-venue versus 20 pilot coverage,
+14-day versus two-day horizon, missing server TMDB enrichment and Warsaw timestamp
+formatting. Next: implement read-only availability projection/identity bridge;
+public website and production collection unchanged by this documentation task.
+
+
 October 5 full Multikino rollout: enable Targówek (0024), Wola Park (0025),
 Reduta (0052), alongside Młociny and Złote Tarasy. All share one dispatch group,
 one check in flight and 5s completion-to-next-claim spacing, shared cooldowns,
@@ -691,6 +704,10 @@ Incident notes include detection/acknowledgement/recovery times, impact, timelin
 
 ## 10. API and mobile contract
 
+Detailed parity, data meanings, display states, gaps and implementation acceptance
+examples: [Website data and display specification](WEBSITE_DATA_SPEC.md). Treat this
+as the design baseline before extending the API or replacing the public frontend.
+
 Initial endpoints:
 
 - GET /api/v1/cinemas
@@ -713,7 +730,7 @@ Phase 0 code/checks are complete with owner credential rotation confirmation pen
 ### Delivery milestones (follow these when resuming)
 
 1. **Fresh screenings → DB → API:** working local pilot; broaden provider validation and improve completeness/error reporting before automatic refresh.
-2. **Seat observations → DB → API:** Kinoteka worker now runs on the VPS using provider event/cinema identity plus start-time revision. SQL/CSV inspection is available; public seat API and other providers remain to be implemented/validated.
+2. **Seat observations → DB → API:** automatic observation now runs for 20 venues, including all five Multikinos, using provider identity plus start revision. Numbered-seat and booking-only modes coexist. SQL/health inspection, alerts and backups are available; public availability API remains to be implemented from WEBSITE_DATA_SPEC.md and full burst coverage remains under review.
 3. **Unattended VPS operation:** finish host security, backup/restore, scheduling, restart/recovery and alerts; prove continuous operation.
 4. **Website integration and usability:** API-backed frontend, mobile accessibility, freshness indicators and privacy-conscious visitor analytics.
 
@@ -798,9 +815,11 @@ Implemented pilot subset: `sudo cinema-pilot-health` produces a read-only rollin
 health report (text/JSON), covering refresh counts/freshness, worker heartbeat,
 scheduled observation coverage/errors/delay and local backup checks. Startup misses
 remain explicit. Telegram is configured on the VPS with durable delivery retries,
-deduplication and screening-specific recovery. Next: independent external heartbeat
-monitoring, followed by a controlled outage/recovery exercise.
+deduplication and screening-specific recovery. Independent evaluator heartbeat
+monitoring is now deployed; a controlled outage/recovery exercise remains open.
+Public data design is documented in WEBSITE_DATA_SPEC.md; implementation is next.
 
+- [x] Review live-site feature parity and define seat evidence, collection/freshness states, data gaps and acceptance cases in WEBSITE_DATA_SPEC.md (design only).
 - [ ] Versioned contracts, pagination/caching, safe status and private reports.
 - [x] Pilot health report and Telegram delivery: pending/open/resolved states, retries, sanitized delivery errors and recurrence handling.
 - [x] Seat incident recovery requires a later successful scheduled check for the same cinema/event/start time; retain historical failures and combine failure/recovery notifications when appropriate.
