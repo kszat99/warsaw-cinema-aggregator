@@ -72,6 +72,32 @@ def test_fresh_scope_replaces_only_that_cinema_and_day(tmp_path):
     assert result_page.collection["snapshot_id"] == result_page.snapshot.id
 
 
+@pytest.mark.parametrize('clock,has_previous,expected', [
+    ('2026-09-29T18:01:00+00:00',True,'complete'),
+    ('2026-09-29T17:59:00+00:00',True,'failed'),
+    ('2026-09-28T21:00:00+00:00',True,'failed'),
+    ('2026-09-30T01:00:00+00:00',True,'failed'),
+    ('2026-09-29T18:01:00+00:00',False,'failed'),
+])
+def test_empty_elapsed_day_retains_history_but_upcoming_unknown_stay_unconfirmed(
+    tmp_path,monkeypatch,clock,has_previous,expected
+):
+    from cinema_agg.server import collector
+    path=setup(tmp_path,[row()] if has_previous else None)
+    original=page(path)
+    monkeypatch.setattr(collector,'now_ms',lambda:int(datetime.fromisoformat(clock).timestamp()*1000))
+    async def fetch(*args):
+        return []
+    result=asyncio.run(collect(path,['example'],[date(2026,9,29)],fetch,delay_seconds=0))
+    assert result['status']==expected
+    after=page(path)
+    assert after.screenings==original.screenings
+    assert after.snapshot==original.snapshot
+    with sqlite3.connect(path) as db:
+        outcome=db.execute('SELECT outcome FROM fetch_results').fetchone()[0]
+    assert outcome==('day_elapsed_retained' if expected=='complete' else 'empty_unconfirmed')
+
+
 @pytest.mark.parametrize(
     "failure", ["empty", "exception", "wrong_scope", "drop", "timeout"]
 )

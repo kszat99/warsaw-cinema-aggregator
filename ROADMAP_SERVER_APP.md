@@ -6,6 +6,16 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 evening empty-repertoire semantics: a successful adapter response with
+zero rows is day_elapsed_retained only for today's Warsaw date, with nonempty
+previous schedule and zero previously upcoming starts. Preserve all previous rows
+and scraped timestamps (late seat checks still need them). Count elapsed scopes
+as completed run work, separately from accepted schedule updates; never use them
+to reconcile removals. Unknown/first-fetch empty, future/past date empty, any
+previously upcoming screening, errors and quarantined drops retain warnings.
+An elapsed day does not prove the provider is healthy, sales closed or every newly
+added screening known. Tests cover date boundary, upcoming and absent history.
+
 October 5 Cinema City queue investigation: historical missed windows cluster in
 same-time bursts, chiefly T+5/+10, plus one interrupted request during database
 crash. Successful request median 455ms / p95 1590ms / max 18.9s; serial pacing

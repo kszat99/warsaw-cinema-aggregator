@@ -184,6 +184,12 @@ shows its latest attempt and flags failed/stale attempts (over 25 minutes).
 
 ### Telegram delivery
 
+Empty repertoire handling: `day_elapsed_retained` means a successful fetch returned
+no screenings for today and all screenings in the previous known schedule have
+already started. It counts as completed refresh work, without deleting screenings,
+refreshing old row timestamps or asserting sales closure. Empty future days or
+responses omitting previously upcoming screenings remain `empty_unconfirmed`.
+
 October 5 cutoff policy: Luna routine observations end at T-5; other providers
 retain their current timings (see roadmap evidence table). Elektronik remains
 T0/T+5 because festival events have remained bookable after start. Explicit

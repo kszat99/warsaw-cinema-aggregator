@@ -657,6 +657,7 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
     latest = refresh.get("latest") or {}
     scopes = refresh.get("scopes", [])
     accepted = sum(s["outcome"] == "accepted" for s in scopes)
+    elapsed = sum(s["outcome"] == "day_elapsed_retained" for s in scopes)
     lines = [
         "Schedule refresh = updating movie times, not checking seats.",
         f"Latest run: {latest.get('status', 'missing')} at "
@@ -664,6 +665,7 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         f"Recorded cinema/date outcomes: {len(scopes)}/"
         f"{latest.get('planned_scopes') or 'unknown planned total'}; "
         f"accepted: {accepted}/{len(scopes)} recorded outcomes.",
+        f"Elapsed-day scopes retained: {elapsed}; these are not new schedule updates.",
         "Published snapshot: "
         + ("yes" if latest.get("snapshot_id") else "no; previous schedules retained"),
         "Last fully successful run: " + local_time(refresh.get("last_success_at_ms")),
@@ -702,6 +704,12 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
             )
         elif scope["outcome"] == "empty_unconfirmed":
             lines.append("Empty response is unconfirmed; previous schedule retained.")
+        elif scope["outcome"] == "day_elapsed_retained":
+            lines.append(
+                "All previously known screening starts for today have passed; "
+                "empty repertoire accepted as elapsed day. Previous rows and "
+                "fetch timestamps retained; ticket-sales cutoff not inferred."
+            )
         else:
             lines.append(
                 "Update not accepted; previous schedule retained. Error category: "

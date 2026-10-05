@@ -151,6 +151,7 @@ async def collect(
             )
         started = True
         accepted = 0
+        elapsed = 0
         attempted = 0
         cooldown = False
         for cinema_id in cinema_ids:
@@ -191,7 +192,17 @@ async def collect(
                     )
                     fetched_upcoming = sum(r.starts_at >= observed for r in fresh)
                     if not fresh:
-                        outcome = "empty_unconfirmed"
+                        if (
+                            target == observed.astimezone(WARSAW).date()
+                            and previous
+                            and previous_upcoming == 0
+                        ):
+                            # All known starts have passed, not proof of sales closure.
+                            # Retain rows/timestamps for ongoing late seat observations.
+                            outcome = "day_elapsed_retained"
+                            elapsed += 1
+                        else:
+                            outcome = "empty_unconfirmed"
                     elif fetched_upcoming * 2 < previous_upcoming:
                         outcome = "count_drop_quarantined"
                     else:
@@ -248,8 +259,8 @@ async def collect(
                 print(json.dumps(result), flush=True)
         status = (
             "complete"
-            if accepted == attempted
-            else ("partial" if accepted else "failed")
+            if accepted + elapsed == attempted
+            else ("partial" if accepted + elapsed else "failed")
         )
         phase = "publish_snapshot"
         snapshot_id = None
@@ -290,6 +301,7 @@ async def collect(
             "run_id": run_id,
             "status": status,
             "accepted_scopes": accepted,
+            "elapsed_scopes": elapsed,
             "attempted_scopes": attempted,
             "snapshot_id": snapshot_id,
         }
