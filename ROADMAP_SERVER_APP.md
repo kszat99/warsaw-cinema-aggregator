@@ -18,6 +18,9 @@ review, then stable film identity/metadata and cached database enrichment before
 the availability API. No automated runtime/director matching is implemented yet.
 Validation: 321 offline tests passed; Ruff, server mypy (42 files) and source
 secret scan passed. No GitHub push, public-site publication or VPS deployment.
+Review follow-up: missing-poster checkbox combines with search. TMDB key is absent
+from this review process; environment-based configuration is implemented, but no
+TMDB vault provisioning is established by the local configuration or roadmap.
 
 October 5 14-day horizon design/implementation: retain frequent all-23 today/tomorrow
 refresh unchanged. New daily horizon service checks offsets +2 through +13 (276

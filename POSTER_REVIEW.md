@@ -24,6 +24,8 @@ uv run python scripts/review_posters.py outputs/poster-review/source-screenings.
 
 Open `outputs/poster-review/index.html` in your browser. Each cinema/title/image
 has a card with source, decision reason and booking link. `posters.json` records
+Use the “Only entries without a confident poster” checkbox to isolate missing
+images; it combines with the title/cinema search.
 individual screenings. External images require internet and may be blocked by
 the source host. The generated files are local and ignored by Git.
 
