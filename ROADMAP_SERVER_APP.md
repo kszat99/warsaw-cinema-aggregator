@@ -15,7 +15,18 @@ fourth; earliest deadline within each tier. No extra simultaneous provider calls
 Full refresh now 40 scopes (~29.25min spacing alone); increase timeout to 40min
 rather than interrupt healthy refreshes near 30min. Dynamic stuck threshold remains
 scope-based (~32min). Queue saturation can still cause misses; inspect actual burst
-metrics before changing pacing. Deployment/seed verification pending.
+metrics before changing pacing. Deployed a0a4c39; full suite 299 passed, then
+20 focused tests passed after extending guest-auth success coverage to all five
+venue IDs. Ruff, strict server lint, mypy and secret scan pass. Tomorrow-only seed
+completed 3/3: Targówek 49, Wola Park 28, Reduta 23 screenings. Scheduled pending
+jobs at verification: 490 / 282 / 230 respectively. Worker handled three diagnostics
+through the normal shared queue and saved success: Zapomniana wyspa Oct 6 10:00
+Targówek 67/2/69; Lalka Oct 6 10:00 Wola Park 171/4/175; Odyseja Oct 6 09:55
+Reduta 126/26/152 (available/unavailable/capacity). Zero overdue unfinished jobs;
+worker and refresh/alert/heartbeat timers active. Existing historical incidents
+remain visible. Next review scheduled burst coverage across all five venues;
+live diagnostics do not establish sustained coverage. Current GitHub Pages site
+unchanged; deployment is the isolated VPS pilot.
 
 
 October 5 Multikino expansion: Młociny reviewed with 1,568 successful scheduled

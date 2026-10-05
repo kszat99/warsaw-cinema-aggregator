@@ -63,7 +63,8 @@ def test_unknown_or_duplicate_maps_rejected(seats):
         parse(dict(seatRows=[dict(columns=seats)]))
 
 
-def test_guest_auth_only_post_and_tokens_never_retained():
+@pytest.mark.parametrize("venue", ["0040", "0013", "0024", "0025", "0052"])
+def test_guest_auth_only_post_and_tokens_never_retained(venue):
     calls = []
 
     def handler(request):
@@ -85,7 +86,7 @@ def test_guest_auth_only_post_and_tokens_never_retained():
             json={
                 "result": dict(
                     id=111463,
-                    venueCode="0040",
+                    venueCode=venue,
                     showTimeWithTimeZone="2026-10-02T22:10:00+02:00",
                     isBookingClosed=False,
                     isSoldOut=False,
@@ -94,7 +95,7 @@ def test_guest_auth_only_post_and_tokens_never_retained():
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        result = probe(client, "111463", START)
+        result = probe(client, "111463", START, cinema=venue)
         assert not client.cookies
     assert result["outcome"] == "success" and len(calls) == 3
     assert "secret" not in json.dumps(result)
