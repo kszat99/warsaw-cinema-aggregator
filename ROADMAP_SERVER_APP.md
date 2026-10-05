@@ -16,6 +16,12 @@ copy runs exclude live contention and are not a production guarantee. SQLite
 online backups remain compatible; take a validated pre-migration backup. Next
 still includes worker failure isolation and targeted transaction reductions;
 WAL is not claimed to solve contention between writers.
+Deployed aa2adf8 / schema 0011 after validated backup
+backup-pre-0011-aa2adf8.sqlite3. 283 tests, types, strict server lint and secret
+scan pass. Post-migration online backup integrity_check OK with schema 0011.
+First live planner transaction: 4.63s versus prior repeated 12–14s; worker active,
+heartbeat 0.1s, zero overdue unfinished jobs. Residual multi-second planning must
+still be reduced; no claim that all lock failures are eliminated.
 
 October 5 reliability investigation / prevention step 1:
 - Three worker exits (Oct 3 14:55, Oct 4 11:40, Oct 5 09:45 Warsaw) and an
