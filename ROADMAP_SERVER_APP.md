@@ -15,6 +15,10 @@ that failure signal is recorded as evaluator_failed, not a network outage. Healt
 evaluation later restores normal pings. Local health exposes evaluator completion
 and state separately. Existing check URL reused; no additional account required.
 Heartbeat does not directly verify every cinema or replace worker/refresh alerts.
+Deployed c76dba9; independent timer enabled, systemd units verified, evaluator
+bootstrapped by successful evaluation before initial independent ping. 289 tests,
+types, strict server lint and secret scan pass. Failure/recovery signalling tested
+with mocked Healthchecks responses; no deliberate production outage injected.
 
 October 5 prevention step 3: planner batches stable job upserts using executemany
 instead of thousands of SQLAlchemy calls inside its write transaction. Same
