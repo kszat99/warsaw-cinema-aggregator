@@ -15,6 +15,10 @@ to reconcile removals. Unknown/first-fetch empty, future/past date empty, any
 previously upcoming screening, errors and quarantined drops retain warnings.
 An elapsed day does not prove the provider is healthy, sales closed or every newly
 added screening known. Tests cover date boundary, upcoming and absent history.
+Deployed 9a305a9; 297 tests, types, strict server lint and secret scan pass. VPS-copy
+replay of empty Elektronik/Wisła responses reports complete with two elapsed scopes
+and no accepted updates/snapshot replacement. Production historical partial run is
+not rewritten; next scheduled successful refresh clears its incident normally.
 
 October 5 Cinema City queue investigation: historical missed windows cluster in
 same-time bursts, chiefly T+5/+10, plus one interrupted request during database
