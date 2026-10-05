@@ -25,7 +25,22 @@ atomic horizon-status.json, reported separately in health/Telegram; horizon cann
 clear near-term refresh failures. Retry start doesn't claim recovery. Empty future
 responses with no prior rows remain unconfirmed, not proven no screenings; horizon
 completion means finished collection/publication, not universal provider coverage.
-Deployment, benchmark and first full-pass evidence pending. Poster enrichment next.
+Deployed 8755be8; full suite 316 passed, then 23 focused health/horizon tests passed
+including added retry-status integration. Ruff, strict server lint and mypy pass;
+source scan found no secrets. Real VPS staging smoke: Kinoteka Oct 7 (20 rows)
+and Oct 18 (9 rows) accepted and merged into live snapshot e29dd46c2189. Isolated
+live-DB copy benchmark with 12,000 synthetic future rows plus retained rows:
+12,901 published rows, 869ms total, 359.8ms write transaction, 134.9MiB process
+peak memory. Synthetic rows never entered the live DB. Live smoke publication
+finished below the 250ms slow-write logging threshold. Schema/journal unchanged.
+Timer enabled; first full 276-scope backfill started Oct 5 22:06:56 Warsaw and is
+still running (2/276 responses accepted at immediate verification). Horizon memory
+~71MiB then, worker heartbeat <1s, evaluator success, external heartbeat acknowledged,
+zero overdue unfinished seat jobs. No full-pass result or universal provider coverage
+claimed yet. A late bootstrap crossing midnight can omit the new trailing date until
+the next daily pass; the 03:15 Warsaw timer then fetches the current day's full horizon.
+Monitor first full-pass duration, accepted/unknown/quarantined scopes and publication
+lock metrics before declaring page-cutover readiness. Poster enrichment next.
 
 
 October 5 full near-term schedule coverage: separate explicit SCHEDULE_CINEMAS
