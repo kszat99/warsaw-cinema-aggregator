@@ -23,6 +23,61 @@ EVENT = "8b7a71ce-0961-4dd3-a621-4314dba4fe95"
 URL = f"https://bilety.kinoteka.pl/#/screen?screeningId={EVENT}&cinemaId={CINEMA}"
 
 
+def test_busy_save_retries_same_observation_without_duplicates(engine, monkeypatch):
+    import sqlite3
+    from sqlalchemy.exc import OperationalError
+    from cinema_agg.server import seat_pilot
+    plan(engine, NOW)
+    job = claim(engine, NOW)
+    real_finish = seat_pilot.finish
+    calls = []
+    def temporarily_busy(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            error = sqlite3.OperationalError('private details')
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise OperationalError('secret SQL', {}, error)
+        return real_finish(*args)
+    monkeypatch.setattr(seat_pilot, 'finish', temporarily_busy)
+    monkeypatch.setattr(seat_pilot.time, 'sleep', lambda _: None)
+    result = dict(outcome='success', available=10, unavailable=2, capacity=12,
+                  http_status=200, cooldown_ms=0)
+    assert seat_pilot.save_observation(engine, job, result, NOW + 100)
+    assert not seat_pilot.save_observation(engine, job, result, NOW + 200)
+    with engine.connect() as db:
+        assert db.execute(text('SELECT count(*) FROM seat_observations WHERE job_id=:id'),
+                          {'id': job['id']}).scalar_one() == 1
+
+
+def test_failed_task_does_not_escape_or_log_private_exception(capsys):
+    from concurrent.futures import Future
+    from cinema_agg.server.seat_pilot import complete_task
+    future = Future()
+    future.set_exception(RuntimeError('secret URL or SQL'))
+    complete_task(future, 'cinema_city')
+    output = capsys.readouterr().out
+    assert json.loads(output)['event'] == 'seat_task_failed'
+    assert 'secret' not in output
+
+
+@pytest.mark.parametrize('code,expected_calls', [(5, 2), (11, 1)])
+def test_save_retries_are_bounded_and_only_for_busy(monkeypatch, code, expected_calls):
+    import sqlite3
+    from sqlalchemy.exc import OperationalError
+    from cinema_agg.server import seat_pilot
+    calls = []
+    def failing(*args):
+        calls.append(1)
+        error = sqlite3.OperationalError('private')
+        error.sqlite_errorcode = code
+        raise OperationalError('private', {}, error)
+    monkeypatch.setattr(seat_pilot, 'finish', failing)
+    monkeypatch.setattr(seat_pilot.time, 'sleep', lambda _: None)
+    with pytest.raises(OperationalError):
+        seat_pilot.save_observation(None, {'id': 'job'}, {}, NOW)
+    assert len(calls) == expected_calls
+
+
 def test_wisla_planning_is_durable_and_provider_scoped(engine):
     with engine.begin() as db:
         db.execute(

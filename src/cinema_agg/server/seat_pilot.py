@@ -7,6 +7,7 @@ import json
 import signal
 import sqlite3
 import threading
+import time
 from collections.abc import Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -17,6 +18,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy import Engine, bindparam, text
+from sqlalchemy.exc import OperationalError
 
 from .amondo_probe import booking_identity as amondo_identity
 from .amondo_probe import probe as amondo_probe
@@ -105,6 +107,32 @@ def plan(
 ) -> int:
     """Stable provider ID + start/revision + offset deduplicates repeated planning."""
     inserted = 0
+    job_parameters: list[dict[str, Any]] = []
+    insert_statement = text(
+        "INSERT INTO seat_jobs (id, provider, cinema_id, "
+        "cinema_event, provider_cinema, "
+        "title, "
+        "starts_at_ms, source_observed_ms, offset_minutes, purpose, "
+        "due_at_ms, deadline_ms, state) VALUES "
+        "(:id, :provider, :catalog, :event, :cinema, "
+        ":title, :start, :observed, :offset, "
+        ":purpose, "
+        ":due, :deadline, :state) ON CONFLICT(id) DO UPDATE SET "
+        "source_observed_ms=excluded.source_observed_ms, "
+        "title=excluded.title, state=CASE "
+        "WHEN seat_jobs.state='superseded' "
+        "AND seat_jobs.provider='msi_wisla' "
+        "AND seat_jobs.purpose='scheduled' "
+        "AND seat_jobs.offset_minutes IN (0,5) "
+        "AND excluded.due_at_ms>=:now "
+        "AND NOT EXISTS (SELECT 1 FROM seat_observations o "
+        "WHERE o.job_id=seat_jobs.id) THEN 'pending' "
+        "ELSE seat_jobs.state END, deadline_ms=CASE "
+        "WHEN seat_jobs.state='pending' "
+        "AND seat_jobs.purpose='scheduled' "
+        "AND seat_jobs.offset_minutes<=-15 THEN excluded.deadline_ms "
+        "ELSE seat_jobs.deadline_ms END"
+    )
     with engine.begin() as connection:
         require_schema(connection)
         # Retire removed scheduled windows without modifying attempted history.
@@ -230,32 +258,7 @@ def plan(
                 )
                 if provider == "msi_wisla" and offset == -2 and not diagnostic:
                     deadline = row["starts_at_ms"] - 1
-                result = connection.execute(
-                    text(
-                        "INSERT INTO seat_jobs (id, provider, cinema_id, "
-                        "cinema_event, provider_cinema, "
-                        "title, "
-                        "starts_at_ms, source_observed_ms, offset_minutes, purpose, "
-                        "due_at_ms, deadline_ms, state) VALUES "
-                        "(:id, :provider, :catalog, :event, :cinema, "
-                        ":title, :start, :observed, :offset, "
-                        ":purpose, "
-                        ":due, :deadline, :state) ON CONFLICT(id) DO UPDATE SET "
-                        "source_observed_ms=excluded.source_observed_ms, "
-                        "title=excluded.title, state=CASE "
-                        "WHEN seat_jobs.state='superseded' "
-                        "AND seat_jobs.provider='msi_wisla' "
-                        "AND seat_jobs.purpose='scheduled' "
-                        "AND seat_jobs.offset_minutes IN (0,5) "
-                        "AND excluded.due_at_ms>=:now "
-                        "AND NOT EXISTS (SELECT 1 FROM seat_observations o "
-                        "WHERE o.job_id=seat_jobs.id) THEN 'pending' "
-                        "ELSE seat_jobs.state END, deadline_ms=CASE "
-                        "WHEN seat_jobs.state='pending' "
-                        "AND seat_jobs.purpose='scheduled' "
-                        "AND seat_jobs.offset_minutes<=-15 THEN excluded.deadline_ms "
-                        "ELSE seat_jobs.deadline_ms END"
-                    ),
+                job_parameters.append(
                     {
                         "id": job_id,
                         "now": now,
@@ -271,11 +274,13 @@ def plan(
                         "due": due,
                         "deadline": deadline,
                         "state": "missed" if due + 2 * MINUTE < now else "pending",
-                    },
+                    }
                 )
-                inserted += result.rowcount
             if diagnostic:
                 break
+        if job_parameters:
+            result = connection.execute(insert_statement, job_parameters)
+            inserted += result.rowcount
     return inserted
 
 
@@ -546,6 +551,52 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
     return result
 
 
+def database_busy(error: OperationalError) -> bool:
+    code = getattr(error.orig, "sqlite_errorcode", None)
+    return code is not None and code & 255 == sqlite3.SQLITE_BUSY
+
+
+def complete_task(future: Future[dict[str, Any]], group: str) -> None:
+    try:
+        future.result()
+    except Exception as error:
+        print(
+            json.dumps(
+                {
+                    "event": "seat_task_failed",
+                    "dispatch_group": group,
+                    "error_type": type(error).__name__,
+                }
+            ),
+            flush=True,
+        )
+
+
+def save_observation(
+    engine: Engine, job: Mapping[str, Any], result: dict[str, Any], now: int
+) -> bool:
+    """Retry only rolled-back busy saves; never repeat the provider request."""
+    for attempt in range(2):
+        try:
+            return finish(engine, job, result, now)
+        except OperationalError as error:
+            if not database_busy(error) or attempt == 1:
+                raise
+            print(
+                json.dumps(
+                    {
+                        "event": "seat_save_retry",
+                        "job_id": job["id"],
+                        "reason": "database_busy",
+                        "retry": 1,
+                    }
+                ),
+                flush=True,
+            )
+            time.sleep(0.25)
+    return False
+
+
 def finish(
     engine: Engine, job: Mapping[str, Any], result: dict[str, Any], now: int
 ) -> bool:
@@ -787,7 +838,7 @@ def main() -> None:
         def execute_job(job: Mapping[str, Any]) -> dict[str, Any]:
             with httpx.Client(timeout=20, follow_redirects=False) as client:
                 result = probe(client, job)
-            saved = finish(engine, job, result, clock_ms())
+            saved = save_observation(engine, job, result, clock_ms())
             print(
                 json.dumps(
                     {
@@ -821,7 +872,8 @@ def main() -> None:
             while not stop.is_set():
                 for group in list(active):
                     if active[group].done():
-                        active.pop(group).result()
+                        # Lease expiry records interrupted work; other groups continue.
+                        complete_task(active.pop(group), group)
                 now = clock_ms()
                 if refresh_future is not None and refresh_future.done():
                     try:
@@ -837,30 +889,46 @@ def main() -> None:
                             flush=True,
                         )
                     refresh_future = None
-                if (
-                    refresh_future is None
-                    and "cinema_city" not in active
-                    and now - last_verification_poll >= 5000
-                ):
-                    from .schedule_changes import verification_due, verify_next
+                try:
+                    if (
+                        refresh_future is None
+                        and "cinema_city" not in active
+                        and now - last_verification_poll >= 5000
+                    ):
+                        from .schedule_changes import verification_due, verify_next
 
-                    if verification_due(engine, now):
-                        refresh_future = pool.submit(verify_next, path, now)
-                    last_verification_poll = now
-                if now - last_plan >= MINUTE:
-                    snapshot = latest_snapshot_id(engine)
-                    if snapshot != last_snapshot or now - last_full_plan >= 10 * MINUTE:
-                        plan(engine, now)
-                        last_snapshot = snapshot
-                        last_full_plan = now
-                    last_plan = now
-                for group in DISPATCH_GROUPS:
-                    if group == "cinema_city" and refresh_future is not None:
-                        continue
-                    if group not in active:
-                        job = claim(engine, clock_ms(), dispatch_group=group)
-                        if job:
-                            active[group] = pool.submit(execute_job, job)
+                        if verification_due(engine, now):
+                            refresh_future = pool.submit(verify_next, path, now)
+                        last_verification_poll = now
+                    if now - last_plan >= MINUTE:
+                        snapshot = latest_snapshot_id(engine)
+                        if (
+                            snapshot != last_snapshot
+                            or now - last_full_plan >= 10 * MINUTE
+                        ):
+                            plan(engine, now)
+                            last_snapshot = snapshot
+                            last_full_plan = now
+                        last_plan = now
+                    for group in DISPATCH_GROUPS:
+                        if group == "cinema_city" and refresh_future is not None:
+                            continue
+                        if group not in active:
+                            job = claim(engine, clock_ms(), dispatch_group=group)
+                            if job:
+                                active[group] = pool.submit(execute_job, job)
+                except OperationalError as error:
+                    if not database_busy(error):
+                        raise
+                    print(
+                        json.dumps(
+                            {
+                                "event": "seat_dispatch_deferred",
+                                "reason": "database_busy",
+                            }
+                        ),
+                        flush=True,
+                    )
                 stop.wait(1)
 
     finally:

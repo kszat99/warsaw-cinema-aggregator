@@ -6,6 +6,19 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 prevention step 3: planner batches stable job upserts using executemany
+instead of thousands of SQLAlchemy calls inside its write transaction. Same
+IDs, offsets, conflict/reschedule handling and observation history. Isolated VPS
+copy with 8,402 upserts: indexed baseline 2.218s / batched 0.584s (74% shorter).
+Worker completion exceptions are contained per dispatch group; interrupted leases
+remain visible in durable records. Save retries SQLITE_BUSY once after 250ms using
+the same response/claim token, without re-fetching; transaction context rolls back
+failed mutations. Exhausted saves remain failures, never successful observations.
+Periodic planner/claim/verification SQLITE_BUSY defers dispatch until the next
+loop; other database error types are not silently treated as contention. Startup
+failures still use systemd recovery. Heartbeat/evaluator separation and inactive
+sales classification remain subsequent work, not included in this deployment.
+
 October 5 prevention step 2: live timing identifies seat_pilot.plan holding the
 write transaction for 12–14 seconds. Reschedule/identity-conflict updates search
 all pending jobs with the existing due index. Schema 0011_planner_index adds a
