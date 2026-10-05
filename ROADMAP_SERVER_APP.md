@@ -18,6 +18,11 @@ Periodic planner/claim/verification SQLITE_BUSY defers dispatch until the next
 loop; other database error types are not silently treated as contention. Startup
 failures still use systemd recovery. Heartbeat/evaluator separation and inactive
 sales classification remain subsequent work, not included in this deployment.
+Deployed 1429ce2 with unchanged schema 0011. First live planner transaction 1.215s
+(previous indexed live measurement 4.634s); heartbeat 0.5s and zero overdue jobs.
+Full suite 285 passed, then two additional bounded-retry cases passed in focused
+suite (25 tests); types, strict server lint and secret scan pass. Live timings
+are single measurements, not an outage-free guarantee; continue observation.
 
 October 5 prevention step 2: live timing identifies seat_pilot.plan holding the
 write transaction for 12–14 seconds. Reschedule/identity-conflict updates search
