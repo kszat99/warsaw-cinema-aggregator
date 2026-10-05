@@ -22,15 +22,15 @@ def test_optional_poster_key_is_read_from_environment():
         importlib.reload(config)
 
 
-def test_missing_key_preserves_cached_posters_without_http(tmp_path, monkeypatch):
+def test_missing_key_does_not_make_http_requests(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     service = PosterService('')
-    service.cache['cached'] = 'https://example.invalid/poster.jpg'
 
     async def check():
         with patch('httpx.AsyncClient', side_effect=AssertionError('Unexpected HTTP')):
-            assert await service.get_poster('missing', 'Missing') is None
-            assert await service.get_poster('cached', 'Cached') == service.cache['cached']
+            result = await service.resolve('Missing')
+            assert result['url'] is None
+            assert result['source'] == 'placeholder'
 
     asyncio.run(check())
 

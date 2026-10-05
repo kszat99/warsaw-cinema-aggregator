@@ -1,0 +1,56 @@
+import asyncio
+import json
+from datetime import datetime
+from unittest.mock import patch
+
+import httpx
+
+from cinema_agg.models import Screening
+from cinema_agg.posters import PosterService, choose_match, enrich_posters, write_review
+
+
+def test_tmdb_yearless_title_is_not_published_and_known_year_is_accepted(tmp_path):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"results": [{"id": 1, "title": "Kura", "poster_path": "/a.jpg", "release_date": "2026-01-01"}]}))
+    client = httpx.AsyncClient(transport=transport)
+
+    async def check():
+        with patch("cinema_agg.posters.httpx.AsyncClient", return_value=client):
+            result = await PosterService("dummy", tmp_path / "one.json").resolve("Kura")
+        assert result["url"] is None
+        assert result["candidate_tmdb_id"] == 1
+        second = httpx.AsyncClient(transport=transport)
+        with patch("cinema_agg.posters.httpx.AsyncClient", return_value=second):
+            result = await PosterService("dummy", tmp_path / "two.json").resolve("Kura (2026)")
+        assert result["url"] == "https://image.tmdb.org/t/p/w342/a.jpg"
+
+    asyncio.run(check())
+
+
+def test_matching_rejects_partial_titles_and_ambiguous_remakes():
+    old = {"id": 1, "title": "Obcy musi fruwać", "poster_path": "/a.jpg", "release_date": "1993-01-01"}
+    assert choose_match([old], ["Obcy"]) is None
+    first = {**old, "title": "Obcy"}
+    second = {**first, "id": 2, "release_date": "2026-01-01"}
+    assert choose_match([first, second], ["Obcy"]) is None
+    assert choose_match([first, second], ["Obcy"], "2026") == second
+
+
+def test_legacy_cache_is_not_trusted(tmp_path):
+    path = tmp_path / "cache.json"
+    path.write_text(json.dumps({"kura": "https://wrong.example/a.jpg"}))
+    assert PosterService("", path).cache == {}
+
+
+def test_provider_images_are_preserved_per_cinema_and_review_is_escaped(tmp_path):
+    def row(cinema, image):
+        return Screening(cinema_id=cinema, cinema_name=cinema, title_raw="<Kura>", title_norm="kura", starts_at=datetime(2026, 10, 6, 12), poster_url=image)
+    rows = [row("one", "https://one.example/a.jpg"), row("two", "https://two.example/b.jpg"), row("three", None)]
+    decisions = asyncio.run(enrich_posters(rows, PosterService("", tmp_path / "cache.json")))
+    assert rows[0].poster_url == "https://one.example/a.jpg"
+    assert rows[1].poster_url == "https://two.example/b.jpg"
+    assert rows[2].poster_url is None
+    assert decisions[2]["source"] == "placeholder"
+    write_review(decisions, tmp_path)
+    page = (tmp_path / "index.html").read_text()
+    assert "&lt;Kura&gt;" in page
+    assert "<Kura>" not in page

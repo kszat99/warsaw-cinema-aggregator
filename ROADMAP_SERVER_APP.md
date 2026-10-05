@@ -6,6 +6,19 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+Poster correctness slice (2026-10-05, local development branch): cinema-first
+selection preserves each provider image; TMDB fallback requires a unique exact
+title plus supplied production year, otherwise a placeholder. Old title-only
+cache results are ignored and new decisions expire after seven days. A standalone
+visual review is available; see POSTER_REVIEW.md. Read-only VPS snapshot export
+produced 306 cinema/title/image cards (273 provider images, 33 placeholders) from
+930 screenings. This is source-selection evidence, not visual verification of
+every image. Public site and VPS services remain unchanged. Next: owner visual
+review, then stable film identity/metadata and cached database enrichment before
+the availability API. No automated runtime/director matching is implemented yet.
+Validation: 321 offline tests passed; Ruff, server mypy (42 files) and source
+secret scan passed. No GitHub push, public-site publication or VPS deployment.
+
 October 5 14-day horizon design/implementation: retain frequent all-23 today/tomorrow
 refresh unchanged. New daily horizon service checks offsets +2 through +13 (276
 cinema/date scopes), sequential 45s pacing (~3.44h spacing alone), CPU 25%, memory

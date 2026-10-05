@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import sys
+import httpx
 from datetime import date, timedelta, datetime
 from pathlib import Path
 from typing import List
@@ -19,10 +20,7 @@ from .adapters.amondo import AmondoAdapter
 from .adapters.ujazdowski import UjazdowskiAdapter
 from .adapters.kultura import KulturaAdapter
 from .models import BuildOutput, Screening
-from .normalize import clean_title_for_search, clean_title_search_candidates
 
-import httpx
-from typing import List, Optional
 
 MULTIKINO_REQUEST_DELAY_SECONDS = int(os.getenv("MULTIKINO_REQUEST_DELAY_SECONDS", "45"))
 MULTIKINO_RETRY_DELAYS_SECONDS = [
@@ -45,65 +43,7 @@ ADAPTER_MAP = {
     "kultura": KulturaAdapter,
 }
 
-class PosterService:
-    def __init__(self, api_key: str):
-        self.api_key = api_key
-        self.cache_path = Path("dist/poster_cache.json")
-        self.cache = {}
-        if self.cache_path.exists():
-            try:
-                with open(self.cache_path, "r", encoding="utf-8") as f:
-                    self.cache = json.load(f)
-            except:
-                pass
-
-    def save_cache(self):
-        self.cache_path.parent.mkdir(exist_ok=True)
-        with open(self.cache_path, "w", encoding="utf-8") as f:
-            json.dump(self.cache, f, indent=2)
-
-    async def get_poster(self, title_norm: str, title_raw: str) -> Optional[str]:
-        if title_norm in self.cache:
-            return self.cache[title_norm]
-
-        # Poster enrichment is optional; never send unauthenticated TMDB requests.
-        if not self.api_key:
-            return None
-        
-        search_titles = clean_title_search_candidates(title_raw) or [clean_title_for_search(title_raw)]
-        print(f"  - Searching poster for: '{search_titles[0]}' (from '{title_raw}')")
-        
-        try:
-            async with httpx.AsyncClient() as client:
-                for search_title in search_titles:
-                    for language in ("pl-PL", None):
-                        params = {
-                            "api_key": self.api_key,
-                            "query": search_title,
-                            "include_adult": "false",
-                            "page": 1,
-                        }
-                        if language:
-                            params["language"] = language
-
-                        r = await client.get("https://api.themoviedb.org/3/search/movie", params=params, timeout=10)
-                        r.raise_for_status()
-                        results = r.json().get("results", [])
-
-                        for result in results[:3]:
-                            p = result.get("poster_path")
-                            if p:
-                                url = f"https://image.tmdb.org/t/p/w185{p}"
-                                self.cache[title_norm] = url
-                                if search_title != search_titles[0]:
-                                    print(f"    - Poster found with fallback search: '{search_title}'")
-                                return url
-        except Exception as e:
-            print(f"Error fetching poster for {search_titles[0]}: {e}")
-        
-        # NOTE: We do NOT save 'None' to self.cache permanently anymore.
-        # This ensures we retry missing posters on every build.
-        return None
+from .posters import PosterService, enrich_posters, write_review
 
 
 def update_cinema_health(cinema_screening_counts: dict, generated_at: datetime) -> dict:
@@ -293,34 +233,11 @@ async def run_build():
             seen.add(key)
             unique_screenings.append(s)
             
-    # Enrich with posters
+    # Preserve provider images; resolve only missing posters conservatively.
     poster_service = PosterService(TMDB_API_KEY)
-    
-    # Find unique movies to fetch posters for
-    unique_movies = {}
-    fallback_posters = {} # title_norm -> first available poster_url from adapters
-    
-    for s in unique_screenings:
-        if s.title_norm not in unique_movies:
-            unique_movies[s.title_norm] = s.title_raw
-        if s.poster_url and s.title_norm not in fallback_posters:
-            fallback_posters[s.title_norm] = s.poster_url
-            
-    print(f"Fetching posters for {len(unique_movies)} unique movies...")
-    movie_posters = {}
-    for title_norm, title_raw in unique_movies.items():
-        poster_url = await poster_service.get_poster(title_norm, title_raw)
-        
-        # Fallback to adapter-provided poster if TMDB failed
-        if not poster_url and title_norm in fallback_posters:
-            poster_url = fallback_posters[title_norm]
-            
-        movie_posters[title_norm] = poster_url
-        
-    for s in unique_screenings:
-        s.poster_url = movie_posters.get(s.title_norm)
-        
+    decisions = await enrich_posters(unique_screenings, poster_service)
     poster_service.save_cache()
+    write_review(decisions, Path("outputs/poster-review"))
 
     # Sort by time
     unique_screenings.sort(key=lambda s: s.starts_at)
