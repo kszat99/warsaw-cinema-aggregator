@@ -20,6 +20,11 @@ Structured observation logs now split queue delay, request duration, save durati
 and deadline budget at start. Existing missed history remains unchanged. Next:
 observe burst metrics after planner fixes; evaluate bounded load spreading only
 if remaining misses justify it, then handle empty evening repertoire semantics.
+Deployed 8178fcb; 292 tests, types, strict server lint and secret scan pass.
+Worker heartbeat 3.6s, evaluator successful, external ping acknowledged, zero
+overdue unfinished jobs. One historical miss remains in 24h report. No new due
+observation during immediate verification; queue metrics will arrive on normal
+scheduled requests. Post-deployment burst coverage is not yet established.
 
 October 5 cutoff evidence review / sales classification:
 | Provider | Latest routine observation | Evidence and qualification |
