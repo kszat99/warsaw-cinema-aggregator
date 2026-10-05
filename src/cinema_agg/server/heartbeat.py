@@ -28,7 +28,37 @@ def history_path(database: Path) -> Path:
     return database.with_name("heartbeat-history.sqlite3")
 
 
-def send_heartbeat(database: Path) -> bool:
+def evaluator_record(database: Path, outcome: str) -> None:
+    with sqlite3.connect(database.with_name("evaluator-history.sqlite3")) as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS evaluations ("
+            "id INTEGER PRIMARY KEY, time_ms INTEGER, outcome TEXT)"
+        )
+        now = int(datetime.now(UTC).timestamp() * 1000)
+        db.execute(
+            "INSERT INTO evaluations(time_ms,outcome) VALUES (?,?)", (now, outcome)
+        )
+        db.execute("DELETE FROM evaluations WHERE time_ms<?", (now - 30 * 86400000,))
+
+
+def evaluator_health(database: Path, now: int) -> dict[str, Any] | None:
+    path = database.with_name("evaluator-history.sqlite3")
+    if not path.exists():
+        return None
+    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
+        row = db.execute(
+            "SELECT time_ms,outcome FROM evaluations "
+            "WHERE outcome!='started' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    if row is None:
+        return {"status": "missing", "time_ms": None}
+    return {
+        "status": "stale" if now - row[0] > 25 * 60000 else row[1],
+        "time_ms": row[0],
+    }
+
+
+def send_heartbeat(database: Path, *, failure: bool = False) -> bool:
     value = os.environ.get("CINEMA_HEARTBEAT_URL")
     if not value:
         print(json.dumps({"event": "heartbeat", "outcome": "not_configured"}))
@@ -53,10 +83,12 @@ def send_heartbeat(database: Path) -> bool:
         outcome = "invalid_config"
         try:
             url = validate_url(value)
+            if failure:
+                url += "/fail"
             response = httpx.get(url, timeout=5, follow_redirects=False)
             status = response.status_code
             outcome = (
-                "acknowledged"
+                ("evaluator_failed" if failure else "acknowledged")
                 if status == 200 and response.text.strip() == "OK"
                 else "rejected"
             )
@@ -74,7 +106,7 @@ def send_heartbeat(database: Path) -> bool:
         json.dumps({"event": "heartbeat", "outcome": outcome, "http_status": status}),
         flush=True,
     )
-    return outcome == "acknowledged"
+    return outcome in {"acknowledged", "evaluator_failed"}
 
 
 def latest_heartbeat(database: Path) -> dict[str, Any] | None:
@@ -85,3 +117,18 @@ def latest_heartbeat(database: Path) -> dict[str, Any] | None:
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM attempts ORDER BY id DESC LIMIT 1").fetchone()
         return dict(row) if row else None
+
+
+def main() -> None:
+    from .settings import Settings
+
+    database = Settings.from_environment().database_path
+    now = int(datetime.now(UTC).timestamp() * 1000)
+    health = evaluator_health(database, now)
+    failure = health is None or health["status"] != "success"
+    if not send_heartbeat(database, failure=failure):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

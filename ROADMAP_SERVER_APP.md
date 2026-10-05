@@ -6,6 +6,16 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 prevention step 4: independent cinema-pilot-heartbeat timer every 5min
+reads evaluator-history.sqlite3, separate from collector DB and alert_state locks.
+Alerts record started/success/failed locally (30-day retention). Heartbeat reports
+normal success only after a completed successful evaluation within 25min; missing,
+failed or stale evaluation sends Healthchecks /fail. HTTP-200 acknowledgement of
+that failure signal is recorded as evaluator_failed, not a network outage. Healthy
+evaluation later restores normal pings. Local health exposes evaluator completion
+and state separately. Existing check URL reused; no additional account required.
+Heartbeat does not directly verify every cinema or replace worker/refresh alerts.
+
 October 5 prevention step 3: planner batches stable job upserts using executemany
 instead of thousands of SQLAlchemy calls inside its write transaction. Same
 IDs, offsets, conflict/reschedule handling and observation history. Isolated VPS

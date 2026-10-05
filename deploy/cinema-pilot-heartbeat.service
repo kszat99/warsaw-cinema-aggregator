@@ -1,0 +1,33 @@
+[Unit]
+Description=Cinema Pilot Independent Heartbeat
+After=network.target
+
+[Service]
+Type=oneshot
+User=cinema-pilot
+Group=cinema-pilot
+Environment=CINEMA_API_DATABASE_PATH=/var/lib/cinema-pilot/cinema.sqlite3
+EnvironmentFile=-/etc/warsaw-cinema/heartbeat.conf
+UMask=0077
+ExecStart=/opt/cinema-pilot/.venv/bin/python -m cinema_agg.server.heartbeat
+MemoryMax=128M
+TimeoutStartSec=60
+LockPersonality=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/cinema-pilot

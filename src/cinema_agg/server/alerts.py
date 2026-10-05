@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy import text
 
 from .database import database_engine, require_schema
-from .heartbeat import send_heartbeat
+from .heartbeat import evaluator_record
 from .pilot_health import (
     ISSUE_HELP,
     local_time,
@@ -308,14 +308,18 @@ def main() -> None:
             except BlockingIOError:
                 print(json.dumps({"event": "alert_evaluation_already_running"}))
                 return
+            evaluator_record(settings.database_path, "started")
             evaluate_alerts(
                 settings.database_path,
                 int(datetime.now(UTC).timestamp() * 1000),
                 settings,
             )
-            if not send_heartbeat(settings.database_path):
-                raise RuntimeError("Heartbeat delivery failed")
+            evaluator_record(settings.database_path, "success")
     except Exception as error:
+        try:
+            evaluator_record(settings.database_path, "failed")
+        except Exception:
+            pass  # Journald still records the failure if history is unavailable.
         # Never put raw exceptions, URLs or credentials into logs or Telegram.
         print(
             json.dumps(

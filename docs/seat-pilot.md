@@ -155,14 +155,19 @@ is still outstanding. Reports never select/reserve seats or change collection st
 
 ### External evaluator heartbeat
 
-The alerts service loads root-owned mode-600 `/etc/warsaw-cinema/heartbeat.conf`
-with `CINEMA_HEARTBEAT_URL`. Only a verified HTTPS `hc-ping.com/<UUID>` success
-endpoint is accepted; redirects are disabled. After successful alert evaluation,
-one GET is sent with a five-second timeout. Acknowledgement requires HTTP 200 and
-the exact body `OK`; Healthchecks can return HTTP 200 for ignored/not-found pings.
-Cinema health warnings do not suppress check-ins. Evaluation crashes do suppress
-them. Missing configuration disables the optional sender; missing check-ins are
-detected externally once the check has been activated.
+The independent `cinema-pilot-heartbeat.timer` runs every five minutes and loads
+root-owned mode-600 `/etc/warsaw-cinema/heartbeat.conf`. It uses the existing
+`CINEMA_HEARTBEAT_URL`; redirects are disabled and requests time out after five
+seconds. Alert evaluation records success/failure in `evaluator-history.sqlite3`,
+separate from the collector database. Missing, failed or older-than-25-minute
+evaluation sends a `/fail` signal to Healthchecks; otherwise a normal ping is sent.
+HTTP 200 with exact body `OK` confirms delivery, including delivery of a failure
+signal. This is recorded as `evaluator_failed`, not a successful evaluation or
+network outage. A later successful evaluation restores normal pings. Ordinary
+cinema availability warnings do not suppress pings. Missing configuration disables
+the optional sender; missing check-ins are detected externally after activation.
+Health reports show evaluator completion and heartbeat delivery separately. Both
+small history databases retain 30 days and contain no secret URL or raw exception.
 
 Configure the external check for 15 minutes plus a 10-minute grace period. The
 external Telegram integration and a controlled outage/recovery notification test

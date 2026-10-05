@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from .backups import candidates
 from .database import database_engine, require_schema
-from .heartbeat import latest_heartbeat
+from .heartbeat import evaluator_health, latest_heartbeat
 from .offsite import health as offsite_health
 from .seat_incidents import incidents
 from .seat_providers import NAMES, cinema_name
@@ -264,8 +264,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "disk_total_bytes": disk.total,
     }
     heartbeat = latest_heartbeat(path)
+    evaluator = evaluator_health(path, now)
     offsite = offsite_health(path, now)
     issues = []
+    if evaluator and evaluator["status"] != "success":
+        issues.append("alert_evaluator_failed_or_stale")
     if offsite["status"] not in {"ok", "not_configured"}:
         issues.append("offsite_backup_attention")
     if disk.free < max(1024**3, disk.total * 0.15):
@@ -369,6 +372,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "notifications": notifications,
         "storage": storage,
         "external_heartbeat": heartbeat,
+        "alert_evaluator": evaluator,
         "offsite_backup": offsite,
         "seat_incidents": seat_incidents,
         "evidence": {
@@ -602,7 +606,11 @@ ISSUE_HELP = {
     "backup_storage_budget": "Local backups exceed the initial 2 GiB budget. "
     "Review manual copies and retention; budget is a warning, not destructive pruning.",
     "external_heartbeat_failed_or_stale": "External heartbeat failed or is older "
-    "than 25 minutes. See heartbeat details; inspect cinema-pilot-alerts logs.",
+    "than 25 minutes, or reported evaluator failure to Healthchecks. "
+    "Inspect cinema-pilot-heartbeat and cinema-pilot-alerts logs.",
+    "alert_evaluator_failed_or_stale": "Alert evaluation failed or has not completed "
+    "successfully in 25 minutes. Independent heartbeat delivery may still work. "
+    "Inspect sudo journalctl -u cinema-pilot-alerts -n 30 --no-pager.",
     "seat_incident_open": "A screening has unsuccessful checks "
     "(technical or availability) with no later success "
     "for the same event and start time. See unresolved incidents below.",
@@ -757,6 +765,7 @@ def render(data: dict[str, Any]) -> str:
             f"{local_time(provider['cooldown_until_ms'])}"
         )
     heartbeat = data.get("external_heartbeat")
+    evaluator = data.get("alert_evaluator")
     offsite = data.get("offsite_backup", {})
     lines.append(
         f"  Offsite backup: {offsite.get('status', 'not_configured')} | "
@@ -774,12 +783,22 @@ def render(data: dict[str, Any]) -> str:
         )
     if offsite.get("error_type") and offsite.get("outcome") != "success":
         lines.append(f"    Offsite error: {safe_label(offsite['error_type'])}")
+    if evaluator:
+        lines.append(
+            f"  Alert evaluator: {evaluator['status']} | last completion "
+            f"{local_time(evaluator['time_ms'])}"
+        )
     if heartbeat:
         lines.append(
             f"  External heartbeat: {heartbeat['outcome']} | "
             f"attempt {local_time(heartbeat['attempted_ms'])} | "
             f"HTTP {heartbeat['http_status']}"
         )
+        if heartbeat["outcome"] == "evaluator_failed":
+            lines.append(
+                "    Failure signal delivered to Healthchecks: alert evaluator "
+                "failed, stale or not yet completed; HTTP 200 confirms delivery."
+            )
     else:
         lines.append("  External heartbeat: no local attempts recorded")
     active_incidents = [

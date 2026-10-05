@@ -48,16 +48,16 @@ def test_rejects_unapproved_urls(url):
         heartbeat.validate_url(url)
 
 
-def test_heartbeat_only_after_completed_evaluation(tmp_path, monkeypatch):
+def test_evaluation_history_survives_failure_without_sending_ping(tmp_path, monkeypatch):
     settings = Settings(database_path=tmp_path/'main.sqlite3')
     monkeypatch.setattr(Settings, 'from_environment', lambda: settings)
     monkeypatch.setattr(alerts.importlib, 'import_module', lambda name:
         SimpleNamespace(LOCK_EX=1, LOCK_NB=2, flock=lambda *a: None))
     events = []
     monkeypatch.setattr(alerts, 'evaluate_alerts', lambda *a: events.append('evaluated'))
-    monkeypatch.setattr(alerts, 'send_heartbeat', lambda *a: events.append('ping') or True)
     alerts.main()
-    assert events == ['evaluated', 'ping']
+    assert events == ['evaluated']
+    assert heartbeat.evaluator_health(settings.database_path, 0)['status'] == 'success'
     def fail(*a):
         raise RuntimeError('test')
     monkeypatch.setattr(alerts, 'evaluate_alerts', fail)
@@ -65,3 +65,34 @@ def test_heartbeat_only_after_completed_evaluation(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         alerts.main()
     assert events == []
+    assert heartbeat.evaluator_health(settings.database_path, 0)['status'] == 'failed'
+
+
+def test_independent_ping_reports_evaluator_failure_and_recovery(tmp_path, monkeypatch):
+    settings = Settings(database_path=tmp_path/'main.sqlite3')
+    monkeypatch.setattr(Settings, 'from_environment', lambda: settings)
+    monkeypatch.setenv('CINEMA_HEARTBEAT_URL', URL)
+    requests = []
+    def get(url, **kwargs):
+        requests.append(url)
+        return httpx.Response(200, text='OK')
+    monkeypatch.setattr(httpx, 'get', get)
+    heartbeat.main()  # No completed evaluator yet must not claim health.
+    assert requests[-1] == URL+'/fail'
+    assert heartbeat.latest_heartbeat(settings.database_path)['outcome'] == 'evaluator_failed'
+    heartbeat.evaluator_record(settings.database_path, 'failed')
+    heartbeat.main()
+    assert requests[-1] == URL+'/fail'
+    heartbeat.evaluator_record(settings.database_path, 'success')
+    heartbeat.main()
+    assert requests[-1] == URL
+    assert not settings.database_path.exists()  # Does not access collector database.
+
+
+def test_evaluator_stale_and_started_run_do_not_hide_last_failure(tmp_path):
+    path = tmp_path/'main.sqlite3'
+    heartbeat.evaluator_record(path, 'failed')
+    heartbeat.evaluator_record(path, 'started')
+    health = heartbeat.evaluator_health(path, 0)
+    assert health['status'] == 'failed'
+    assert heartbeat.evaluator_health(path, health['time_ms']+26*60000)['status'] == 'stale'
