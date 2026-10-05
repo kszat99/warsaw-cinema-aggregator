@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh the remaining 12 browsing dates daily
+
+[Timer]
+OnCalendar=*-*-* 01:15:00 UTC
+Persistent=true
+RandomizedDelaySec=60
+Unit=cinema-horizon.service
+
+[Install]
+WantedBy=timers.target

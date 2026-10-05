@@ -15,6 +15,7 @@ from sqlalchemy import text
 from .backups import candidates
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_health, latest_heartbeat
+from .horizon import horizon_health
 from .offsite import health as offsite_health
 from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
@@ -272,7 +273,12 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     heartbeat = latest_heartbeat(path)
     evaluator = evaluator_health(path, now)
     offsite = offsite_health(path, now)
+    horizon = horizon_health(path, now)
     issues = []
+    if horizon["status"] not in {"not_configured", "running", "complete"} or (
+        horizon["status"] == "running" and horizon.get("previous_problem")
+    ):
+        issues.append("horizon_refresh_attention")
     if evaluator and evaluator["status"] != "success":
         issues.append("alert_evaluator_failed_or_stale")
     if offsite["status"] not in {"ok", "not_configured"}:
@@ -305,9 +311,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     if (
         latest
         and latest["status"] == "running"
-        and now - latest["started_at_ms"] > max(
-            25 * MINUTE, (latest.get("planned_scopes") or 0) * 45_000 + 2 * MINUTE
-        )
+        and now - latest["started_at_ms"]
+        > max(25 * MINUTE, (latest.get("planned_scopes") or 0) * 45_000 + 2 * MINUTE)
     ):
         issues.append("schedule_refresh_stuck")
     if overdue:
@@ -383,6 +388,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "raw_attempt_outcomes": raw_outcomes,
         "alert_evaluator": evaluator,
         "offsite_backup": offsite,
+        "horizon": horizon,
         "seat_incidents": seat_incidents,
         "evidence": {
             "problem_jobs": [
@@ -608,6 +614,9 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
+    "horizon_refresh_attention": "Future-date refresh needs attention. Today/tomorrow "
+    "refresh and seat collection are separate. Inspect horizon details below and "
+    "sudo journalctl -u cinema-horizon -n 30 --no-pager.",
     "offsite_backup_attention": "Offsite backup failed, is stale/missing, or exceeds "
     "its storage warning. See offsite status and last verified restore below.",
     "disk_space_low": "Free disk is below 15% or 1 GiB. Review storage totals below; "
@@ -652,6 +661,51 @@ ISSUE_HELP = {
     "jobs_with_stale_source": "Checks were skipped because their source schedule was "
     "too old. Inspect schedule refresh results.",
 }
+
+
+def horizon_explanation(data: dict[str, Any]) -> list[str]:
+    h = data.get("horizon", {})
+    if h.get("status", "not_configured") == "not_configured":
+        return []
+    lines = [
+        f"Future-date refresh: {safe_label(h.get('status'))} | "
+        f"phase {safe_label(h.get('phase'))}",
+        f"Cinema/date responses: {h.get('attempted_scopes', 0)}/"
+        f"{h.get('planned_scopes', 276)}; accepted at publication: "
+        f"{h.get('accepted_scopes', 'pending')}",
+        f"Last successful future refresh: {local_time(h.get('last_success_at_ms'))}",
+    ]
+    if h.get("started_at_ms"):
+        lines.append("Started: " + local_time(h["started_at_ms"]))
+    if h.get("status") in {"missing", "invalid"}:
+        lines.append(
+            "Cause: horizon status is missing or unreadable; check its service/timer."
+        )
+    if h.get("previous_problem") and h.get("status") == "running":
+        lines.append(
+            "Previous run needs attention; retry is in progress, not yet recovered."
+        )
+    if h.get("error_type"):
+        lines.append("Cause: " + safe_label(h["error_type"]))
+        if h["error_type"] == "KeyboardInterrupt":
+            lines.append(
+                "Service was stopped or timed out; previous live data retained."
+            )
+    unknown = h.get("outcomes", {}).get("empty_unconfirmed", 0)
+    lines.append(
+        f"Empty/unconfirmed responses: {unknown}; "
+        "these do not prove no screenings exist."
+    )
+    for scope in h.get("scope_issues", []):
+        lines.append(
+            f"{cinema_name(scope['cinema_id'])} | {scope['target_date']} | "
+            f"{scope['outcome']} | previous schedule retained "
+            f"({scope.get('previous_count', 0)} rows)"
+        )
+    if h.get("status") == "partial" and not h.get("accepted_scopes"):
+        lines.append("No future scopes accepted; previous live schedule retained.")
+    lines.append("Details: sudo journalctl -u cinema-horizon -n 30 --no-pager")
+    return lines
 
 
 def refresh_explanation(data: dict[str, Any]) -> list[str]:
@@ -766,6 +820,7 @@ def render(data: dict[str, Any]) -> str:
         for i in data["issues"]
     ):
         lines.extend("  " + line for line in refresh_explanation(data))
+    lines.extend("  " + line for line in horizon_explanation(data))
     storage = data.get("storage")
     if storage:
         lines.append(

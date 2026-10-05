@@ -44,8 +44,9 @@ venues for today and tomorrow. Its schedule scope is independent of seat scope:
 Muranów, Iluzjon and Ujazdowski are schedule-only; the other 20 venues have enabled
 availability adapters, with booking-only observations where counts are not exposed.
 The existing refresh timer owns routine runs and shared locking/pacing. Do not run
-raw collectors against the live database alongside it. Full 14-day horizon ingestion
-and cached poster enrichment remain separate upcoming tasks; see the
+raw collectors against the live database alongside it. A separate daily `cinema-horizon` timer stages dates +2 through +13 off the live
+database and merges accepted scopes once; its first full backfill must finish
+before horizon coverage can be assessed. Cached poster enrichment remains next; see the
 [website data specification](WEBSITE_DATA_SPEC.md) for migration requirements.
 
 ## Configuration

@@ -179,7 +179,7 @@ off failures. This does not make a new cinema observation every 60 seconds.
 | Gap found in current implementation | Required decision/work |
 | --- | --- |
 | Catalog has 23 venues; seat pilot enables 20 | Near-term regular schedule scope now includes Muranów, Iluzjon and Ujazdowski (schedule-only); deployed seed completed 3/3 (11/4/1 rows), verified through stored-data API response construction. Next 46-scope full refresh still needs duration/coverage observation. Unsupported seat tracking must not remove venues from the page. Full 14-day ingestion still pending. |
-| Live date selector spans 14 days; VPS routine refresh fetches today/tomorrow | Introduce separately paced horizon ingestion for all venues, keeping frequent near-term refresh and seat jobs independent. Don't expand the 45s paced 40-scope run to 14 days without capacity review. |
+| Live date selector spans 14 days; near-term refresh fetches today/tomorrow | Separate daily staged horizon ingestion now checks +2 through +13 for all venues. First backfill and full-pass coverage still need verification; no change to frequent near-term refresh or seat jobs. Empty future dates remain unconfirmed. |
 | API can carry poster URLs but server collector lacks TMDB enrichment | Add cached background enrichment/fallback reuse, preserving adapter posters and an honest No poster state; no metadata request in public API handlers. |
 | UTC API timestamps versus legacy string slicing | Convert dates/times explicitly to Europe/Warsaw, including midnight/DST tests; don't add a fixed +1/+2 hour offset. |
 | Live page showed one Helios UUID as a movie heading | Track title-quality validation/fallback as a schedule issue; do not match/enrich an identifier as if it were a confirmed film title. No source change made in this review. |
@@ -220,7 +220,7 @@ not release date. This is deferred; don't add guessed release fields now.
    evidence. No API request makes provider calls or writes to SQLite.
 2. Add query/date/catalog/coverage metadata and prove full movie-group pagination,
    including future dates with no fetched scope and retained failed scopes.
-3. Close 23-venue / 14-day / poster-enrichment gaps before replacing the live page's
+3. Verify 23-venue / 14-day ingestion and close the poster-enrichment gap before replacing the live page's
    data source. Measure horizon ingestion impact and keep collector queues paced.
 4. Build mobile UI against these states: 360/390px widths, long Polish titles, absent
    posters, many screenings, keyboard navigation and readable non-color status labels.

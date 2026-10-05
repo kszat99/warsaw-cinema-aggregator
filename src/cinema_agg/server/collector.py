@@ -22,7 +22,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
 from .contracts import LegacyScreening, LegacySnapshot, utc_datetime, utc_milliseconds
 from .database import SchemaUnavailable, database_engine, require_schema
-from .importer import store_snapshot
+from .importer import prepare_snapshot, store_prepared_snapshot
 from .repository import screenings_page
 from .settings import Settings
 
@@ -119,6 +119,7 @@ async def collect(
     *,
     delay_seconds: float = 45,
     timeout_seconds: float = 180,
+    on_scope: Callable[[dict[str, object]], None] | None = None,
 ) -> dict[str, object]:
     if not cinema_ids or not dates or len(set(cinema_ids)) != len(cinema_ids):
         raise ValueError("Nonempty unique cinema scopes are required.")
@@ -257,6 +258,8 @@ async def collect(
                         result,
                     )
                 print(json.dumps(result), flush=True)
+                if on_scope is not None:
+                    on_scope(result)
         status = (
             "complete"
             if accepted + elapsed == attempted
@@ -264,6 +267,12 @@ async def collect(
         )
         phase = "publish_snapshot"
         snapshot_id = None
+        prepared = None
+        if accepted:
+            data = LegacySnapshot(generated_at=datetime.now(UTC), screenings=rows)
+            prepared = prepare_snapshot(
+                data, data.model_dump_json().encode(), "Europe/Warsaw"
+            )
         with engine.begin() as connection:
             state = connection.execute(
                 text("SELECT status FROM fetch_runs WHERE id=:id"), {"id": run_id}
@@ -277,10 +286,8 @@ async def collect(
                 raise ValueError(
                     "Snapshot changed during collection; refusing stale publication."
                 )
-            if accepted:
-                data = LegacySnapshot(generated_at=datetime.now(UTC), screenings=rows)
-                raw = data.model_dump_json().encode()
-                stored = store_snapshot(connection, data, raw, "Europe/Warsaw")
+            if prepared is not None:
+                stored = store_prepared_snapshot(connection, prepared)
                 snapshot_id = stored["snapshot_id"]
                 from .schedule_changes import reconcile
 

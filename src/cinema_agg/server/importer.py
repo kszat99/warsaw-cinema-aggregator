@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -25,21 +26,28 @@ def import_snapshot(
     if len(raw) > MAX_SOURCE_BYTES:
         raise ValueError("Source exceeds 50 MiB.")
     data = LegacySnapshot.model_validate_json(raw)
+    prepared = prepare_snapshot(data, raw, source_timezone)
     engine = database_engine(path, readonly=False)
     try:
         with engine.begin() as connection:
-            return store_snapshot(connection, data, raw, source_timezone)
+            return store_prepared_snapshot(connection, prepared)
     finally:
         engine.dispose()
 
 
-def store_snapshot(
-    connection: Connection,
-    data: LegacySnapshot,
-    raw: bytes,
-    source_timezone: str,
-) -> dict[str, object]:
-    """Store within the caller's transaction, including collection-run metadata."""
+@dataclass(frozen=True)
+class PreparedSnapshot:
+    source_hash: str
+    snapshot_id: str
+    generated: int
+    source_timezone: str
+    rows: list[dict[str, object]]
+
+
+def prepare_snapshot(
+    data: LegacySnapshot, raw: bytes, source_timezone: str
+) -> PreparedSnapshot:
+    """Validate/serialize all rows before taking a live SQLite write transaction."""
     source_hash = hashlib.sha256(raw).hexdigest()
     snapshot_id = hashlib.sha256(raw + b"\0" + source_timezone.encode()).hexdigest()
     generated = utc_milliseconds(data.generated_at, source_timezone)
@@ -54,6 +62,26 @@ def store_snapshot(
             tags=json.dumps(screening.tags, ensure_ascii=True),
         )
         rows.append(row)
+    return PreparedSnapshot(source_hash, snapshot_id, generated, source_timezone, rows)
+
+
+def store_snapshot(
+    connection: Connection, data: LegacySnapshot, raw: bytes, source_timezone: str
+) -> dict[str, object]:
+    """Compatibility wrapper; collectors should prepare outside their transaction."""
+    return store_prepared_snapshot(
+        connection, prepare_snapshot(data, raw, source_timezone)
+    )
+
+
+def store_prepared_snapshot(
+    connection: Connection, prepared: PreparedSnapshot
+) -> dict[str, object]:
+    source_hash = prepared.source_hash
+    snapshot_id = prepared.snapshot_id
+    generated = prepared.generated
+    source_timezone = prepared.source_timezone
+    rows = prepared.rows
     require_schema(connection)
     exists = connection.execute(
         text("SELECT id FROM imports WHERE id = :id"),

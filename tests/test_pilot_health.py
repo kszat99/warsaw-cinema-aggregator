@@ -154,3 +154,16 @@ def test_diagnostic_does_not_imply_screening_start(engine, tmp_path):
     assert 'MANUAL DIAGNOSTIC' in output
     assert '(manual check)' in output
     assert 'scheduled T+0' not in output
+
+
+def test_horizon_retry_keeps_existing_failure_visible(engine, tmp_path):
+    from cinema_agg.server.horizon import save_status
+    path = tmp_path / 'seats.sqlite3'
+    save_status(path, dict(status='running', started_at_ms=NOW,
+                          previous_problem=True))
+    data = report(path, NOW)
+    assert 'horizon_refresh_attention' in data['issues']
+    assert 'not yet recovered' in render(data)
+    save_status(path, dict(status='complete', started_at_ms=NOW,
+                          last_success_at_ms=NOW, accepted_scopes=20))
+    assert 'horizon_refresh_attention' not in report(path, NOW)['issues']

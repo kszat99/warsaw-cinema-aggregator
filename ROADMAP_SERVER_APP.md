@@ -6,6 +6,28 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 14-day horizon design/implementation: retain frequent all-23 today/tomorrow
+refresh unchanged. New daily horizon service checks offsets +2 through +13 (276
+cinema/date scopes), sequential 45s pacing (~3.44h spacing alone), CPU 25%, memory
+384MiB, low CPU/I/O priority, 4h45m timeout. Nightly timer 01:15 UTC follows the
+00:10 near-term refresh. Slow network collection writes only to disposable isolated
+staging SQLite, not the live DB and not the main refresh lock. At completion acquire
+shared refresh flock briefly, re-read latest live snapshot, apply accepted future
+scopes, validate count drops against current data and retain empty/error scopes.
+Never overwrite current today/tomorrow, including midnight rollover. Publication
+bounds current browsing rows to yesterday through today+13; historical snapshots
+and seat jobs/observations remain intact. A new explicit staging DB is migrated;
+the live DB schema is unchanged. Payload validation/serialization prepared before
+live write transactions; one rolled-back busy publication retry reuses the same
+payload without additional provider requests. Future rows retain real fetch time.
+Horizon progress/last-success/unknown-empty/retained-issue evidence stored in private
+atomic horizon-status.json, reported separately in health/Telegram; horizon cannot
+clear near-term refresh failures. Retry start doesn't claim recovery. Empty future
+responses with no prior rows remain unconfirmed, not proven no screenings; horizon
+completion means finished collection/publication, not universal provider coverage.
+Deployment, benchmark and first full-pass evidence pending. Poster enrichment next.
+
+
 October 5 full near-term schedule coverage: separate explicit SCHEDULE_CINEMAS
 from seat PROVIDERS. Routine refresh now covers all 23 configured venues for today
 and tomorrow, including schedule-only Muranów, Iluzjon and Ujazdowski. These three

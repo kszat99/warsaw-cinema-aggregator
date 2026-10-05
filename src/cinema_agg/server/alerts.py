@@ -13,6 +13,7 @@ from .database import database_engine, require_schema
 from .heartbeat import evaluator_record
 from .pilot_health import (
     ISSUE_HELP,
+    horizon_explanation,
     local_time,
     refresh_explanation,
     report,
@@ -28,6 +29,8 @@ RETRY_MS = 15 * 60_000
 def format_alert_message(issue: str, data: dict[str, Any]) -> str:
     # Plain text: provider titles/underscores must not break Telegram Markdown.
     lines = [f"CINEMA PILOT: {issue}", ISSUE_HELP.get(issue, "Unknown issue")]
+    if issue == "horizon_refresh_attention":
+        return "\n".join([*lines, *horizon_explanation(data)])[:3500]
     if issue in {
         "schedule_refresh_stale",
         "latest_refresh_failed_or_partial",
@@ -76,6 +79,13 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
 
 
 def format_resolved_message(issue: str, data: dict[str, Any]) -> str:
+    if issue == "horizon_refresh_attention":
+        return "\n".join(
+            [
+                "CINEMA PILOT: future-date refresh condition cleared",
+                *horizon_explanation(data),
+            ]
+        )[:3500]
     if issue in {
         "schedule_refresh_stale",
         "latest_refresh_failed_or_partial",
