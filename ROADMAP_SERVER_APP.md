@@ -6,6 +6,17 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 5 prevention step 2: live timing identifies seat_pilot.plan holding the
+write transaction for 12–14 seconds. Reschedule/identity-conflict updates search
+all pending jobs with the existing due index. Schema 0011_planner_index adds a
+partial pending-job index on provider_cinema, cinema_event, starts_at_ms, bounding
+these lookups to the event. No booking policy, observation history or journal-mode
+change. Isolated VPS-copy benchmark: 6.088s before / 2.524s after (58.5% shorter);
+copy runs exclude live contention and are not a production guarantee. SQLite
+online backups remain compatible; take a validated pre-migration backup. Next
+still includes worker failure isolation and targeted transaction reductions;
+WAL is not claimed to solve contention between writers.
+
 October 5 reliability investigation / prevention step 1:
 - Three worker exits (Oct 3 14:55, Oct 4 11:40, Oct 5 09:45 Warsaw) and an
   interrupted Oct 4 morning refresh explicitly report SQLite database lock failures.

@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
-SCHEMA_REVISION = "0010_schedule_changes"
+SCHEMA_REVISION = "0011_planner_index"
 BUSY_TIMEOUT_MS = 5000
 
 

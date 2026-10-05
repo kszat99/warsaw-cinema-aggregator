@@ -8,6 +8,19 @@ from cinema_agg.server.seat_pilot import latest_snapshot_id
 from cinema_agg.server import database
 
 
+def test_reschedule_lookup_uses_pending_event_index(tmp_path):
+    path = tmp_path / "db.sqlite3"
+    migrate(path)
+    with sqlite3.connect(path) as db:
+        query = db.execute(
+            "EXPLAIN QUERY PLAN UPDATE seat_jobs SET state='superseded' "
+            "WHERE cinema_event=? AND provider_cinema=? AND starts_at_ms != ? "
+            "AND state='pending' AND provider != 'amondo'",
+            ('event', 'cinema', 123),
+        ).fetchall()
+        assert any('ix_seat_pending_event' in row[3] for row in query)
+
+
 def test_timing_includes_commit_wait_without_sql_or_path(tmp_path, caplog):
     path = tmp_path / "private-database.sqlite3"
     migrate(path)
