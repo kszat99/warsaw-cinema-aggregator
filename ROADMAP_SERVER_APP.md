@@ -12,8 +12,15 @@ venue; strict allowlist now 0040/0013, requested venue/start metadata validated.
 Same guest-session read-only API, no orders/holds, shared one-request Multikino
 dispatch group, 5s pacing, unchanged historical and T-5/T0/T+5 offsets, alerts
 and backups. Other three Multikinos still disabled. Full refresh grows from 32 to
-34 scopes (~25.5min at 45s pacing), within 30min systemd timeout. Seed upcoming
-dates and verify one durable observation before declaring deployment ready.
+34 scopes (~25.5min at 45s pacing), within 30min systemd timeout.
+Deployed f1984c6. Today/tomorrow seed completed 2/2 scopes; tomorrow has 28
+screenings and 280 future scheduled windows. One durable diagnostic saved:
+Resident Evil Oct 6 10:00 Warsaw, 151 available / 4 unavailable / 155 capacity.
+Full suite: 298 tests passed; subsequent dynamic-threshold change passed three
+focused tests, strict server lint and mypy. Worker and refresh/alert/heartbeat
+timers active. Health still ATTENTION for existing incidents and historical
+misses; evaluator successful and external heartbeat acknowledged. No production
+Zlote scheduled window has finished yet; observe tomorrow before wider rollout.
 VPS smoke: tomorrow 28 screenings; Resident Evil Oct 6 10:00 Warsaw, event85529,
 151 available / 4 unavailable / 155 capacity. Direct smoke helper initially used
 naive timestamp as UTC; corrected to existing production Warsaw normalization
