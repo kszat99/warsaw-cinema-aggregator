@@ -15,7 +15,14 @@ apply unchanged. Live VPS adapter smoke for Oct 6: Muranów 11, Iluzjon 4,
 Ujazdowski 1; validated absolute booking/detail links. Full run grows from 40 to
 46 scopes (~33.75min spacing, plus requests); retain 40min service timeout and
 scope-based stuck warning (~36.5min). Monitor duration before widening horizon;
-do not put 14 days into this frequent run. Deployment/seed evidence pending.
+do not put 14 days into this frequent run. Deployed f37d43e; 305 tests passed,
+ruff/strict server lint, mypy (41 files) and secret scan (142 files) pass. Tomorrow
+seed completed 3/3 and published snapshot 680e1b0a55fa; real repository/API response
+construction reads 11/4/1 screenings for the three venues with validated HTTPS
+links. Zero seat jobs for these schedule-only venues; zero overdue unfinished seat
+jobs at verification. Worker and refresh/alert/heartbeat timers active. Next routine
+46-scope run starts Oct 6 around 02:11 Warsaw; full-run duration/coverage still needs
+observation. This seed is only three scopes, not proof all 46 refreshed successfully.
 Next gap: separately paced 14-day horizon ingestion, then cached poster enrichment,
 then database-backed availability API. Public legacy website unchanged.
 

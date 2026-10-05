@@ -178,7 +178,7 @@ off failures. This does not make a new cinema observation every 60 seconds.
 
 | Gap found in current implementation | Required decision/work |
 | --- | --- |
-| Catalog has 23 venues; seat pilot enables 20 | Near-term regular schedule scope now includes Muranów, Iluzjon and Ujazdowski (schedule-only); live adapter smoke passed. Verify deployed seed/refresh evidence in roadmap. Unsupported seat tracking must not remove venues from the page. Full 14-day ingestion still pending. |
+| Catalog has 23 venues; seat pilot enables 20 | Near-term regular schedule scope now includes Muranów, Iluzjon and Ujazdowski (schedule-only); deployed seed completed 3/3 (11/4/1 rows), verified through stored-data API response construction. Next 46-scope full refresh still needs duration/coverage observation. Unsupported seat tracking must not remove venues from the page. Full 14-day ingestion still pending. |
 | Live date selector spans 14 days; VPS routine refresh fetches today/tomorrow | Introduce separately paced horizon ingestion for all venues, keeping frequent near-term refresh and seat jobs independent. Don't expand the 45s paced 40-scope run to 14 days without capacity review. |
 | API can carry poster URLs but server collector lacks TMDB enrichment | Add cached background enrichment/fallback reuse, preserving adapter posters and an honest No poster state; no metadata request in public API handlers. |
 | UTC API timestamps versus legacy string slicing | Convert dates/times explicitly to Europe/Warsaw, including midnight/DST tests; don't add a fixed +1/+2 hour offset. |

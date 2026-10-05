@@ -1,7 +1,7 @@
 
 # Warsaw Cinema Aggregator
 
-Warsaw cinema showtimes collected by Python adapters and displayed in a static HTML/CSS/JavaScript frontend. Experimental scripts also inspect aggregate seat availability. The server application described in [the roadmap](ROADMAP_SERVER_APP.md) is planned, not yet implemented.
+Warsaw cinema showtimes collected by Python adapters and displayed in a static HTML/CSS/JavaScript frontend. Experimental scripts also inspect aggregate seat availability. The server application described in [the roadmap](ROADMAP_SERVER_APP.md) is in development; an isolated VPS pilot already collects schedules and availability into SQLite, with alerts and backups. The public static website remains separate.
 
 ## Current development setup
 
@@ -36,6 +36,17 @@ database and serves it through a read-only, paginated FastAPI endpoint. It inclu
 validated configuration, liveness/readiness endpoints and structured request logs.
 See [local API instructions and boundaries](docs/local-api.md) for the single
 startup command and how to check it. The public static website is unchanged.
+
+## Managed VPS collection
+
+The managed refresh (`cinema_agg.server.pilot_refresh`) covers all 23 configured
+venues for today and tomorrow. Its schedule scope is independent of seat scope:
+Muranów, Iluzjon and Ujazdowski are schedule-only; the other 20 venues have enabled
+availability adapters, with booking-only observations where counts are not exposed.
+The existing refresh timer owns routine runs and shared locking/pacing. Do not run
+raw collectors against the live database alongside it. Full 14-day horizon ingestion
+and cached poster enrichment remain separate upcoming tasks; see the
+[website data specification](WEBSITE_DATA_SPEC.md) for migration requirements.
 
 ## Configuration
 
