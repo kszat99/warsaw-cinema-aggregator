@@ -26,6 +26,10 @@ October 5 reliability investigation / prevention step 1:
 - Do not remove failed observations or label inactive sales as sold out. Weekend
   Elektronik pages were inactive even at T-15/T-5 for two events, so do not infer
   one universal cutoff. Keep legacy public-site collection unchanged.
+- Deployed d68b5ca to VPS; 282 tests, types, lint and secret scan pass. Live health
+  emitted a measured 848.6ms read transaction owned by pilot_health.report.
+  Worker active, heartbeat 12.1s, no overdue unfinished jobs; this measurement
+  identifies report duration, not proof it held the lock during prior crashes.
 
 October 1 schedule-change handling (schema 0010_schedule_changes): published accepted
 cinema/date scopes reconcile pending seat jobs against exact booking identity/start.
