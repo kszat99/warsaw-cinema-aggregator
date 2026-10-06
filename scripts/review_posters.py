@@ -23,7 +23,7 @@ async def main():
     rows = await enrich_posters(screenings, service, overrides)
     service.save_cache()
     write_review(rows, args.output)
-    print(f"Review: {args.output / 'index.html'} ({len(rows)} screenings)")
+    print(f"Review: {args.output / 'index.html'} ({len(rows)} film groups from {len(screenings)} screenings)")
 
 
 if __name__ == "__main__":

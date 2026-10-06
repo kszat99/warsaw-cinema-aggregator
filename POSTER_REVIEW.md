@@ -1,8 +1,14 @@
 # Poster selection and visual review
 
 Cinema adapter images now take priority over TMDB in the development-branch
-builder. Images stay associated with their own cinema/screening; matching titles
-alone do not justify copying another cinema's poster.
+builder. Film groups share one selected poster across matching screenings. Known
+hall/language labels are removed, substantive subtitles retained, and conflicting
+supplied production years kept separate. A missing year can join a sole supplied
+year for the same title. This is provisional title/year grouping, not a verified
+global film identity; visual review remains necessary for same-title films without
+years. Images from all participating venues remain visible as alternatives.
+Prefer an image supplied by the most distinct venues, with stable URL ordering for
+ties; this is source corroboration, not image-content verification.
 
 TMDB fallback requires a unique exact title match and a production year supplied
 in the raw title. Ambiguous or yearless matches get a placeholder. We never assume
@@ -22,11 +28,12 @@ From the repository, using raw adapter/server data BEFORE old TMDB enrichment:
 uv run python scripts/review_posters.py outputs/poster-review/source-screenings.json
 ```
 
-Open `outputs/poster-review/index.html` in your browser. Each cinema/title/image
-has a card with source, decision reason and booking link. `posters.json` records
+Open `outputs/poster-review/index.html` in your browser. Each film group
+has a card with participating cinemas, decision reason, booking link, and an
+expandable list of provider images/source venues. `posters.json` records film groups.
 Use the “Only entries without a confident poster” checkbox to isolate missing
 images; it combines with the title/cinema search.
-individual screenings. External images require internet and may be blocked by
+External images require internet and may be blocked by
 the source host. The generated files are local and ignored by Git.
 
 Optional reviewed corrections:

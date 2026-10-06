@@ -41,16 +41,30 @@ def test_legacy_cache_is_not_trusted(tmp_path):
     assert PosterService("", path).cache == {}
 
 
-def test_provider_images_are_preserved_per_cinema_and_review_is_escaped(tmp_path):
+def test_provider_poster_is_shared_and_review_has_one_escaped_card(tmp_path):
     def row(cinema, image):
         return Screening(cinema_id=cinema, cinema_name=cinema, title_raw="<Kura>", title_norm="kura", starts_at=datetime(2026, 10, 6, 12), poster_url=image)
     rows = [row("one", "https://one.example/a.jpg"), row("two", "https://two.example/b.jpg"), row("three", None)]
     decisions = asyncio.run(enrich_posters(rows, PosterService("", tmp_path / "cache.json")))
     assert rows[0].poster_url == "https://one.example/a.jpg"
-    assert rows[1].poster_url == "https://two.example/b.jpg"
-    assert rows[2].poster_url is None
-    assert decisions[2]["source"] == "placeholder"
+    assert rows[1].poster_url == rows[0].poster_url
+    assert rows[2].poster_url == rows[0].poster_url
+    assert len(decisions) == 1
+    assert len(decisions[0]['alternatives']) == 2
+    assert decisions[0]['cinemas'] == ['one', 'three', 'two']
     write_review(decisions, tmp_path)
     page = (tmp_path / "index.html").read_text()
     assert "&lt;Kura&gt;" in page
     assert "<Kura>" not in page
+    assert page.count('<article ') == 1
+
+
+def test_language_and_hall_labels_share_but_conflicting_years_do_not(tmp_path):
+    def row(title, image=None):
+        return Screening(cinema_id='one', cinema_name='one', title_raw=title, title_norm=title.lower(), starts_at=datetime(2026, 10, 6, 12), poster_url=image)
+    rows = [row('Obcy (1979)', 'https://old.example/a.jpg'), row('Obcy (2026)', 'https://new.example/a.jpg'), row('Obcy musi fruwać'), row('Kura - napisy', 'https://cinema.example/kura.jpg'), row('Kura (Mała Sala)')]
+    decisions = asyncio.run(enrich_posters(rows, PosterService('', tmp_path/'cache.json')))
+    assert len(decisions) == 4
+    assert rows[0].poster_url != rows[1].poster_url
+    assert rows[2].poster_url is None
+    assert rows[3].poster_url == rows[4].poster_url

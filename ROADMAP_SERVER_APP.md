@@ -6,6 +6,15 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+Poster grouping follow-up October 6: the development builder and local review
+now choose one poster per cleaned title/production-year group, sharing provider
+images across participating cinemas before any TMDB fallback. Conflicting supplied
+years stay separate; same-title groups without years remain provisional and need
+visual verification. Full substantive subtitles are retained. Review filter is
+group-level; expandable alternatives list preserves venue/image provenance.
+Regenerated from the same 930-row saved source: 99 groups, 86 with provider images,
+13 missing. Five focused poster tests and Ruff passed. No public-site or VPS change.
+
 October 6 reliability fixes validated locally: 329 tests passed; Ruff full/strict
 server checks, mypy and source scan passed. Unknown empty scopes without prior
 rows no longer make otherwise accepted refreshes fail; their per-scope outcome
