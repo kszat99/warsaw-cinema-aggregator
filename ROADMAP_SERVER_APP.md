@@ -6,6 +6,26 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+2026-10-06 18:37 Warsaw read-only production review, rolling 20 hours: 5,493/5,499
+finished numeric-seat windows successful (99.9%), 42 booking-only observations,
+one missed City Janki T+5 window, zero overdue unfinished. All five Multikinos
+had 100% finished-window success in this interval. Worker/evaluator/heartbeat
+journals showed no process failures or database-busy retries. Daily horizon
+completed 276/276 responses at 06:45; 192 accepted scopes, 84 empty/unconfirmed.
+Latest browsing snapshot has 2,724 rows. Three near-term refreshes each accepted
+45/46 scopes; Ujazdowski October 7 empty with no previous rows alone keeps them
+partial and triggers stale-complete warning. No evidence of whole-refresh outage.
+New unresolved seat incidents: Wisła Niebo nad Normandią Oct7 11:00 T-24h redirect
+limit; Kultura Vivaldi i ja Oct6 13:30 T+5 SessionExpired (not proven cutoff).
+Recovered: City Promenada HTTP500 via same-window retry; Elektronik network error
+via retry; Kultura Lalka 158 published versus 160 controls at T0, succeeded T+5.
+Elektronik Renoir T0/+5 explicit unavailability classified expected cutoff.
+City Janki Psi patrol T+5 missed during 18 executed City checks in the two-minute
+window; T-5, T0 and T+10 succeeded, so no whole-screening data loss. Queue margin
+remains a capacity follow-up. Twelve Telegram deliveries (six open/six cleared)
+all succeeded in evaluator logs; external Healthchecks message history was not
+queried. Backups/restore verification healthy. Review only, no runtime changes.
+
 Poster correctness slice (2026-10-05, local development branch): cinema-first
 selection preserves each provider image; TMDB fallback requires a unique exact
 title plus supplied production year, otherwise a placeholder. Old title-only
