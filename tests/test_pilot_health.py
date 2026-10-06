@@ -62,6 +62,22 @@ def test_overdue_and_refresh_failure_visible(engine, tmp_path):
     assert 'overdue_unfinished_jobs' in result['issues']
 
 
+def test_partial_refresh_with_only_unknown_empty_date_is_informational(engine, tmp_path):
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO fetch_runs(id,started_at_ms,finished_at_ms,status,planned_scopes) VALUES('unknown',:now,:now,'partial',2)"), {'now': NOW})
+        for cinema, outcome, count in [('kinoteka', 'accepted', 2), ('ujazdowski', 'empty_unconfirmed', 0)]:
+            db.execute(text("INSERT INTO fetch_results(run_id,cinema_id,target_date,outcome,count,previous_count,duration_ms,observed_at_ms) VALUES('unknown',:cinema,'2026-09-29',:outcome,:count,0,1,0)"), {'cinema': cinema, 'outcome': outcome, 'count': count})
+    data = report(tmp_path/'seats.sqlite3', NOW+MINUTE)
+    assert 'latest_refresh_failed_or_partial' not in data['issues']
+    assert 'schedule_refresh_stale' not in data['issues']
+    assert 'informational, not proof of no screenings' in render(data)
+    with engine.begin() as db:
+        db.execute(text("UPDATE fetch_results SET previous_count=1 WHERE cinema_id='ujazdowski'"))
+    data = report(tmp_path/'seats.sqlite3', NOW+MINUTE)
+    assert 'latest_refresh_failed_or_partial' in data['issues']
+    assert 'schedule_refresh_stale' in data['issues']
+
+
 def test_backup_validation_and_age(tmp_path):
     assert backup_health(tmp_path, NOW)['status'] == 'missing'
     path = tmp_path / 'backup-20260929T000000.sqlite3'

@@ -6,6 +6,14 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 6 reliability fixes validated locally: 329 tests passed; Ruff full/strict
+server checks, mypy and source scan passed. Unknown empty scopes without prior
+rows no longer make otherwise accepted refreshes fail; their per-scope outcome
+remains empty_unconfirmed, never confirmed-empty. All-unknown runs still fail,
+and empty responses replacing known rows still warn. Health also recognizes old
+partial runs whose only uncertain scopes had no history, without rewriting them.
+Deployment/production evidence follows after release verification.
+
 2026-10-06 18:37 Warsaw read-only production review, rolling 20 hours: 5,493/5,499
 finished numeric-seat windows successful (99.9%), 42 booking-only observations,
 one missed City Janki T+5 window, zero overdue unfinished. All five Multikinos
@@ -178,8 +186,8 @@ crash. Successful request median 455ms / p95 1590ms / max 18.9s; serial pacing
 and dispatch overhead mean ~6–7s per completed job. Oct 5 14:30 had 18 T0/+10
 jobs in a two-minute window, one T0 never attempted. Missing attempts do not
 prove provider errors. Exact attribution for older unattempted jobs is unavailable.
-Protect pre-start -5/-2 first, Cinema City final +10 second, other post-start
-third, historical jobs fourth; retain earliest deadline within each tier. This
+Updated October 6: all near-start -5 through +10 checks share the first tier,
+ordered by deadline; -5/-2 win equal-deadline ties. Historical checks follow. This
 can defer historical work under sustained load; no throughput guarantee. Keep
 one City request in flight and 5s spacing; no extra requests or widened windows.
 Structured observation logs now split queue delay, request duration, save duration
@@ -1234,6 +1242,12 @@ selectable list only when the separate SeatCount field agrees with published cap
 duplicated/disabled controls, missing capacity corroboration and impossible counts
 still fail. The exact reason for MSI's one-seat discrepancy is unconfirmed; these
 are provider-published availability counts, not proof of ticket purchases.
+October 6 follow-up: selectable controls may exceed published availability by at
+most two, only with the same independent capacity corroboration; retain discrepancy
+diagnostics and use published counts. Larger excesses still fail. Same-origin MSI
+redirect chains allow at most four requests. Redirect-limit and SessionExpired
+failures get at most one scheduled retry if the original deadline permits it.
+Kultura direct-flow retry budget is 40 seconds; handshake providers retain 120.
 
 Schema 0008_seat_diagnostics retains bounded (24,000 characters) sanitized response
 text, phase, page path, HTTP status and parsing reason for failed Wisła observations.

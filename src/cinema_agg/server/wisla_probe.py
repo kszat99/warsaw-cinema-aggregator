@@ -72,7 +72,7 @@ def request(
     origin: str = ORIGIN,
     **kwargs: Any,
 ) -> httpx.Response:
-    for _ in range(4 if origin == ATLANTIC_ORIGIN else 2):
+    for _ in range(4):
         if origin not in ORIGINS or not url.startswith(origin + "/MSI/"):
             raise ValueError("Unapproved redirect")
         remaining = (
@@ -159,7 +159,8 @@ def parse(response: httpx.Response) -> dict[str, Any]:
         if (
             hall is None
             or str(hall.get("value")) != str(capacity)
-            or not 0 < len(seats) < available
+            or not 0 < len(seats) <= capacity
+            or (len(seats) > available and len(seats) - available > 2)
         ):
             raise ValueError("Seat counts disagree")
         diagnostics = dict(

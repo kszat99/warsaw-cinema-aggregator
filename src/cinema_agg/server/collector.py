@@ -153,6 +153,7 @@ async def collect(
         started = True
         accepted = 0
         elapsed = 0
+        unknown_without_history = 0
         attempted = 0
         cooldown = False
         for cinema_id in cinema_ids:
@@ -204,6 +205,8 @@ async def collect(
                             elapsed += 1
                         else:
                             outcome = "empty_unconfirmed"
+                            if not previous:
+                                unknown_without_history += 1
                     elif fetched_upcoming * 2 < previous_upcoming:
                         outcome = "count_drop_quarantined"
                     else:
@@ -262,7 +265,8 @@ async def collect(
                     on_scope(result)
         status = (
             "complete"
-            if accepted + elapsed == attempted
+            if accepted + elapsed + unknown_without_history == attempted
+            and accepted + elapsed > 0
             else ("partial" if accepted + elapsed else "failed")
         )
         phase = "publish_snapshot"

@@ -73,7 +73,8 @@ RETRY_BUDGET_MS = {
     "cinema_city": 60_000,
     "msi_wisla": 120_000,
     "msi_atlantic": 120_000,
-    "msi_kultura": 120_000,
+    # Direct GET flow, at most four requests of ten seconds each.
+    "msi_kultura": 40_000,
     "bilety24_elektronik": 20_000,
     "bilety24_luna": 20_000,
     "helios": 40_000,

@@ -113,6 +113,18 @@ def test_final_city_check_precedes_historical_backlog_with_earlier_deadline(engi
     assert job['id']=='final'
 
 
+def test_expiring_poststart_check_precedes_newer_prestart_check(engine):
+    prepare(engine)
+    with engine.begin() as db:
+        original = dict(db.execute(text("SELECT * FROM seat_jobs WHERE provider='cinema_city' LIMIT 1")).mappings().one())
+        db.execute(text("UPDATE seat_jobs SET state='superseded'"))
+        for identity, offset, deadline in [('expiring', 5, NOW+20000), ('newprestart', -5, NOW+120000)]:
+            values = {**original, 'id': identity, 'cinema_event': identity, 'state': 'pending', 'offset_minutes': offset, 'deadline_ms': deadline, 'due_at_ms': NOW}
+            columns = list(values)
+            db.execute(text('INSERT INTO seat_jobs ('+','.join(columns)+') VALUES ('+','.join(':'+k for k in columns)+')'), values)
+    assert claim(engine, NOW, dispatch_group='cinema_city')['id'] == 'expiring'
+
+
 def test_multikino_venues_share_pacing_and_protect_final_window(engine):
     prepare(engine)
     with engine.begin() as db:

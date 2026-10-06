@@ -337,7 +337,7 @@ def claim(
                 "CASE provider WHEN 'cinema_city' THEN :city "
                 "WHEN 'msi_wisla' THEN :wisla "
                 "WHEN 'msi_atlantic' THEN :wisla "
-                "WHEN 'msi_kultura' THEN :wisla "
+                "WHEN 'msi_kultura' THEN :kultura "
                 "WHEN 'bilety24_elektronik' THEN :kinoteka "
                 "WHEN 'bilety24_luna' THEN :kinoteka "
                 "WHEN 'helios' THEN :helios "
@@ -351,6 +351,7 @@ def claim(
                 "helios": RETRY_BUDGET_MS["helios"],
                 "multikino": RETRY_BUDGET_MS["multikino"],
                 "wisla": RETRY_BUDGET_MS["msi_wisla"],
+                "kultura": RETRY_BUDGET_MS["msi_kultura"],
                 "kinoteka": RETRY_BUDGET_MS["kinoteka"],
             },
         )
@@ -405,13 +406,9 @@ def claim(
                     "AND provider IN (SELECT provider FROM seat_provider_status "
                     "WHERE cooldown_until_ms<=:now) "
                     "ORDER BY CASE WHEN purpose='scheduled' "
-                    "AND offset_minutes IN (-5,-2) "
-                    "THEN 0 WHEN purpose='scheduled' AND provider='cinema_city' "
-                    "AND offset_minutes=10 THEN 1 "
-                    "WHEN purpose='scheduled' AND provider='multikino' "
-                    "AND offset_minutes=5 THEN 1 "
-                    "WHEN purpose='scheduled' AND offset_minutes>=0 THEN 2 "
-                    "ELSE 3 END, deadline_ms, id LIMIT 1"
+                    "AND offset_minutes BETWEEN -5 AND 10 THEN 0 "
+                    "ELSE 1 END, deadline_ms, CASE WHEN offset_minutes IN (-5,-2) "
+                    "THEN 0 ELSE 1 END, id LIMIT 1"
                 ).bindparams(bindparam("allowed", expanding=True)),
                 {"now": now, "diagnostic": int(diagnostic_only), "allowed": allowed},
             )
@@ -652,6 +649,16 @@ def finish(
             and attempts == 1
             and (
                 result["outcome"] in {"network_error", "timeout"}
+                or (
+                    current["provider"].startswith("msi_")
+                    and result["outcome"] == "data_validation_error"
+                    and (
+                        (result.get("diagnostics") or {}).get("reason")
+                        == "Redirect limit"
+                        or (result.get("diagnostics") or {}).get("path")
+                        == "/MSI/SessionExpired.aspx"
+                    )
+                )
                 or (
                     result["outcome"] == "upstream_error"
                     and result.get("http_status") in {500, 502, 503, 504}

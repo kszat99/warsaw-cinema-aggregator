@@ -88,7 +88,14 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             )
             success = db.execute(
                 text(
-                    "SELECT max(finished_at_ms) FROM fetch_runs WHERE status='complete'"
+                    "SELECT max(r.finished_at_ms) FROM fetch_runs r "
+                    "WHERE status='complete' "
+                    "OR (status='partial' AND r.planned_scopes=(SELECT count(*) FROM "
+                    "fetch_results f WHERE f.run_id=r.id) AND EXISTS (SELECT 1 FROM "
+                    "fetch_results f WHERE f.run_id=r.id AND f.outcome='accepted') "
+                    "AND NOT EXISTS (SELECT 1 FROM fetch_results f WHERE f.run_id=r.id "
+                    "AND NOT (f.outcome IN ('accepted','day_elapsed_retained') OR "
+                    "(f.outcome='empty_unconfirmed' AND f.previous_count=0))))"
                 )
             ).scalar()
             scopes = (
@@ -306,7 +313,22 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         issues.append("worker_heartbeat_stale")
     if refresh_age is None or refresh_age > 7 * 60:
         issues.append("schedule_refresh_stale")
-    if latest and latest["status"] not in {"complete", "running"}:
+    informational_partial = bool(
+        latest
+        and latest["status"] == "partial"
+        and len(scopes) == latest.get("planned_scopes")
+        and any(s["outcome"] == "accepted" for s in scopes)
+        and all(
+            s["outcome"] in {"accepted", "day_elapsed_retained"}
+            or (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
+            for s in scopes
+        )
+    )
+    if (
+        latest
+        and latest["status"] not in {"complete", "running"}
+        and not informational_partial
+    ):
         issues.append("latest_refresh_failed_or_partial")
     if (
         latest
@@ -725,7 +747,8 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         f"Elapsed-day scopes retained: {elapsed}; these are not new schedule updates.",
         "Published snapshot: "
         + ("yes" if latest.get("snapshot_id") else "no; previous schedules retained"),
-        "Last fully successful run: " + local_time(refresh.get("last_success_at_ms")),
+        "Last healthy refresh (unknown empty dates allowed): "
+        + local_time(refresh.get("last_success_at_ms")),
     ]
     if latest.get("error_type"):
         lines.append(
@@ -760,7 +783,12 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
                 "previous schedule retained."
             )
         elif scope["outcome"] == "empty_unconfirmed":
-            lines.append("Empty response is unconfirmed; previous schedule retained.")
+            lines.append(
+                "No known schedule for this date; empty response remains unconfirmed "
+                "and is informational, not proof of no screenings."
+                if scope["previous_count"] == 0
+                else "Empty response is unconfirmed; previous schedule retained."
+            )
         elif scope["outcome"] == "day_elapsed_retained":
             lines.append(
                 "All previously known screening starts for today have passed; "
@@ -969,7 +997,7 @@ def render(data: dict[str, Any]) -> str:
             f"  Last finished attempt: {local_time(worker['last_finished_at_ms'])}",
             f"  Request pacing/cooldown until: "
             f"{local_time(worker['cooldown_until_ms'])}",
-            f"  Last complete refresh: {local_time(refresh['last_success_at_ms'])} "
+            f"  Last healthy refresh: {local_time(refresh['last_success_at_ms'])} "
             f"| age {age(refresh['last_success_age_minutes'])}min (limit 420min)",
         ]
     )
@@ -983,6 +1011,10 @@ def render(data: dict[str, Any]) -> str:
     else:
         lines.append("  Latest refresh: none recorded")
     for scope in refresh["scopes"]:
+        if scope["outcome"] == "empty_unconfirmed" and scope["previous_count"] == 0:
+            lines.append(
+                "      Unknown empty date: informational, not proof of no screenings."
+            )
         lines.append(
             f"    {cinema_name(scope['cinema_id'])} {scope['target_date']}: "
             f"{scope['outcome']} | screenings {scope['count']} / "

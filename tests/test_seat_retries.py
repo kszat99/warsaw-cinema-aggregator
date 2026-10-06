@@ -67,6 +67,23 @@ def test_second_failure_does_not_retry_again(engine):
         assert db.execute(text('SELECT state FROM seat_jobs WHERE id=:id'), {'id':job['id']}).scalar_one() == 'done'
 
 
+@pytest.mark.parametrize('diagnostics', [{'reason': 'Redirect limit'}, {'path': '/MSI/SessionExpired.aspx'}])
+def test_transient_msi_failure_schedules_only_one_retry(engine, diagnostics):
+    plan(engine, NOW)
+    with engine.begin() as db:
+        db.execute(text("UPDATE seat_jobs SET provider='msi_kultura',cinema_id='kultura'"))
+        db.execute(text("INSERT INTO seat_provider_status(provider,cooldown_until_ms,activated_at_ms) VALUES('msi_kultura',0,0)"))
+    job = claim(engine, NOW)
+    failure = {**result('data_validation_error'), 'diagnostics': diagnostics}
+    assert finish(engine, job, failure, NOW+1)
+    with engine.connect() as db:
+        assert db.execute(text('SELECT retry_at_ms FROM seat_jobs WHERE id=:id'), {'id':job['id']}).scalar_one() == NOW+30001
+    retry = claim(engine, NOW+30001)
+    assert retry is not None
+    finish(engine, retry, failure, NOW+30002)
+    assert claim(engine, NOW+60002) is None
+
+
 @pytest.mark.parametrize('outcome', ['blocked', 'tls_error', 'invalid_data', 'closed', 'upstream_error', 'success'])
 def test_non_transient_results_are_never_retried(engine, outcome):
     plan(engine, NOW)
