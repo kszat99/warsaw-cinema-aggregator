@@ -6,6 +6,18 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 6 alert overview: every sent failure/recovery notification now appends a
+timestamped current-issue summary, also shown at the top of health/status. Counts
+come from evaluated incidents, not Telegram message history. Recovered, expected
+cutoff and schedule-changed incidents are excluded. Upcoming screenings or
+failures within the last hour are active/recent; older past-screening failures
+are explicitly historical unresolved records. Historical missed checks are a
+separate rolling-window count. Pending schedule verification is shown separately.
+At most three detail entries per category plus remaining count; full terminal
+report retains all evidence. Telegram UTF-16 length budget reserves footer space.
+No extra periodic messages or upstream requests. 35 focused tests, Ruff, mypy and
+secret scan passed; deployment evidence follows after verification.
+
 Poster grouping follow-up October 6: the development builder and local review
 now choose one poster per cleaned title/production-year group, sharing provider
 images across participating cinemas before any TMDB fallback. Conflicting supplied

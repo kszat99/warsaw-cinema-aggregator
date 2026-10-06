@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_record
+from .issue_summary import append_issue_summary
 from .pilot_health import (
     ISSUE_HELP,
     horizon_explanation,
@@ -142,7 +143,10 @@ def send_telegram(message: str, settings: Settings) -> tuple[bool, str | None]:
 
 
 def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
-    data = report(path, now, hours=24)
+    data = {
+        "generated_at": datetime.fromtimestamp(now / 1000, UTC).isoformat(),
+        **report(path, now, hours=24),
+    }
     # Delivery health cannot recursively generate its own delivery alert.
     current = set(data["issues"]) - {
         "notification_delivery_pending",
@@ -263,6 +267,7 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
             incident = json.loads(item["evidence"]).get("screening_incident")
             if incident:
                 message = incident_message(incident)
+            message = append_issue_summary(message, data)
             success, error = send_telegram(message, settings)
             evidence = json.loads(item["evidence"])
             evidence["delivery"] = {

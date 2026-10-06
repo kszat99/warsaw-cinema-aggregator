@@ -16,6 +16,7 @@ from .backups import candidates
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_health, latest_heartbeat
 from .horizon import horizon_health
+from .issue_summary import current_issue_summary
 from .offsite import health as offsite_health
 from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
@@ -836,6 +837,8 @@ def render(data: dict[str, Any]) -> str:
         + datetime.fromisoformat(data["generated_at"])
         .astimezone(ZoneInfo("Europe/Warsaw"))
         .strftime("%Y-%m-%d %H:%M:%S %Z"),
+        "",
+        *current_issue_summary(data),
         "",
         "WHY THIS STATUS",
     ]

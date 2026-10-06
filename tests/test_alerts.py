@@ -28,6 +28,8 @@ def test_failed_open_retries_then_deduplicates_and_recurs(engine, tmp_path, monk
             return dict(db.execute(text('SELECT * FROM alert_state')).mappings().one())
     alerts.evaluate_alerts(path, NOW, Settings())
     assert state()['state'] == 'pending_open'
+    assert 'CURRENT OPEN ISSUES' in sent[0]
+    assert 'service issues: 1' in sent[0]
     assert state()['last_notified_ms'] == 0
     output = render(report(path, NOW))
     assert 'notification_delivery_pending' in output and 'timeout' in output
