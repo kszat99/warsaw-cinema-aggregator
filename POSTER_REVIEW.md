@@ -33,6 +33,12 @@ has a card with participating cinemas, decision reason, booking link, and an
 expandable list of provider images/source venues. `posters.json` records film groups.
 Use the “Only entries without a confident poster” checkbox to isolate missing
 images; it combines with the title/cinema search.
+Missing groups now show up to five TMDB candidate images with translated/original
+titles, release years, descriptions and TMDB IDs/links. Exact-title results are
+listed first; each category is newest first. These are suggestions, not accepted
+posters, and remain in the missing filter until a selection is verified. Existing
+cached missing decisions without candidate metadata are refreshed when a key is
+available. Candidates are stored in the local review cache, never the credential.
 External images require internet and may be blocked by
 the source host. The generated files are local and ignored by Git.
 

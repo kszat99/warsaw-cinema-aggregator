@@ -6,6 +6,16 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+Poster candidate review October 6: missing film groups now show up to five TMDB
+candidate images, title/original title, release year, brief description and TMDB
+ID/link. Exact-title candidates first, newest first within each category; no
+automatic first/newest selection. Group remains missing until verified. Candidate
+metadata is cached; old missing cache entries are refreshed once to populate it.
+Existing TMDB key used only in subprocess environment; no key printed or committed.
+Focused poster tests and Ruff passed; review regeneration result follows.
+Regenerated local gallery: 13 missing groups, 12 with candidate images. One group
+returned no candidate poster. Public site and VPS remain unchanged.
+
 October 6 alert overview: every sent failure/recovery notification now appends a
 timestamped current-issue summary, also shown at the top of health/status. Counts
 come from evaluated incidents, not Telegram message history. Recovered, expected

@@ -18,6 +18,13 @@ def test_tmdb_yearless_title_is_not_published_and_known_year_is_accepted(tmp_pat
             result = await PosterService("dummy", tmp_path / "one.json").resolve("Kura")
         assert result["url"] is None
         assert result["candidate_tmdb_id"] == 1
+        assert result['candidates'][0]['release_date'] == '2026-01-01'
+        assert result['candidates'][0]['tmdb_url'] == 'https://www.themoviedb.org/movie/1'
+        write_review([{'title': 'Kura', 'cinema': 'one', 'cinema_id': 'one', **result}], tmp_path/'review')
+        page = (tmp_path/'review'/'index.html').read_text(encoding='utf-8')
+        assert 'Potential candidates — not selected' in page
+        assert 'https://www.themoviedb.org/movie/1' in page
+        assert 'data-missing="true"' in page
         second = httpx.AsyncClient(transport=transport)
         with patch("cinema_agg.posters.httpx.AsyncClient", return_value=second):
             result = await PosterService("dummy", tmp_path / "two.json").resolve("Kura (2026)")

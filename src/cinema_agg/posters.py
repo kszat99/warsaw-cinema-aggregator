@@ -68,7 +68,8 @@ class PosterService:
         year = year_match.group(1) if year_match else None
         key = json.dumps([titles, year], ensure_ascii=False)
         cached = self.cache.get(key)
-        if isinstance(cached, dict) and time.time() - cached.get("checked_at", 0) < 7 * 86400:
+        if (isinstance(cached, dict) and time.time() - cached.get("checked_at", 0) < 7 * 86400
+                and ("candidates" in cached or cached.get("url") or not self.api_key)):
             return cached
         decision = {"url": None, "source": "placeholder", "reason": "No confident match", "checked_at": time.time()}
         if not self.api_key:
@@ -84,6 +85,28 @@ class PosterService:
                     response.raise_for_status()
                     results.extend(response.json().get("results", []))
             match = choose_match(results, titles, year)
+            candidates = {}
+            keys = {title_key(t) for t in titles}
+            for result in results:
+                poster = result.get("poster_path", "") or ""
+                identity = result.get("id")
+                if not isinstance(identity, int) or identity <= 0:
+                    continue
+                if not re.fullmatch(r"/[A-Za-z0-9_.-]+", poster):
+                    continue
+                exact = any(title_key(result.get(field, "") or "") in keys
+                            for field in ("title", "original_title"))
+                candidates[identity] = {
+                    "id": identity, "title": result.get("title", ""),
+                    "original_title": result.get("original_title", ""),
+                    "release_date": result.get("release_date", "") or "",
+                    "exact_title": exact,
+                    "url": f"https://image.tmdb.org/t/p/w342{poster}",
+                    "tmdb_url": f"https://www.themoviedb.org/movie/{identity}",
+                    "overview": (result.get("overview", "") or "")[:500],
+                }
+            decision["candidates"] = sorted(candidates.values(), key=lambda c:
+                                            (c["exact_title"], c["release_date"]), reverse=True)[:5]
             if match and year:
                 poster = match["poster_path"]
                 if re.fullmatch(r"/[A-Za-z0-9_.-]+", poster):
@@ -171,6 +194,16 @@ def write_review(rows, directory):
         booking = f'<a rel="noreferrer" href="{esc(link)}">Check cinema booking page</a>' if safe_image(link) else ''
         alternatives = ''.join(f'<p>{esc(", ".join(candidate["cinemas"]))}</p><img loading="lazy" referrerpolicy="no-referrer" src="{esc(candidate["url"])}">' for candidate in row.get("alternatives", []))
         details = f'<details><summary>Poster sources and alternatives ({len(row.get("alternatives", []))})</summary>{alternatives}</details>' if alternatives else ''
-        cards.append(f'<article data-missing="{str(not bool(row["url"])).lower()}">{image}<h2>{esc(row["title"])}</h2><p>{esc(row["cinema"])}</p><p>{esc(row["source"])}: {esc(row["reason"])}</p>{booking}{details}</article>')
+        suggestions = ''
+        if not row['url']:
+            for candidate in row.get('candidates', []):
+                match_label = 'Exact title; identity unverified' if candidate['exact_title'] else 'Approximate search result; identity unverified'
+                suggestions += f'<section><h3>{esc(candidate["title"])} ({esc(candidate["release_date"][:4] or "year unknown")})</h3><p>{esc(candidate["original_title"])} — {match_label}</p><img loading="lazy" referrerpolicy="no-referrer" src="{esc(candidate["url"])}"><p>{esc(candidate["overview"])}</p><a href="{esc(candidate["tmdb_url"])}" rel="noreferrer">View on TMDB · ID {candidate["id"]}</a></section>'
+            if suggestions:
+                suggestions = '<h3>Potential candidates — not selected</h3><p>Exact titles first, newest first within each category.</p>' + suggestions
+            else:
+                suggestions = '<p>No candidate images returned.</p>'
+        cards.append(f'<article data-missing="{str(not bool(row["url"])).lower()}">{image}<h2>{esc(row["title"])}</h2><p>{esc(row["cinema"])}</p><p>{esc(row["source"])}: {esc(row["reason"])}</p>{booking}{details}{suggestions}</article>')
     page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Poster review</title><style>body{font:16px system-ui;background:#eee;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:16px}img,.missing{width:100%;height:300px;object-fit:contain}h2{font-size:20px}</style><h1>Poster review</h1><p>One card per film group. Posters are shared across matching screenings; conflicting supplied years stay separate. Cinema images are preferred; TMDB fallback requires a supplied production year. Images load from their source when you open this file.</p><input id="filter" placeholder="Search title or cinema" aria-label="Search review" style="padding:12px;margin-bottom:20px;width:80%"><label style="display:block;margin-bottom:20px"><input type="checkbox" id="missing-only"> Only entries without a confident poster</label><main>' + ''.join(cards) + '</main><script>const search=document.getElementById("filter"),missing=document.getElementById("missing-only");function applyFilters(){const q=search.value.toLocaleLowerCase();document.querySelectorAll("article").forEach(card=>card.hidden=!(card.textContent.toLocaleLowerCase().includes(q)&&(!missing.checked||card.dataset.missing==="true")));}search.addEventListener("input",applyFilters);missing.addEventListener("change",applyFilters);</script>'
+    page += '<footer><p>Candidate metadata and images: <a href="https://www.themoviedb.org/">TMDB</a>. This review uses the TMDB API but is not endorsed or certified by TMDB.</p></footer>'
     directory.joinpath("index.html").write_text(page, encoding="utf-8")
