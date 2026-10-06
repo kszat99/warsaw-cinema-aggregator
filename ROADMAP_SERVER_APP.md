@@ -17,6 +17,13 @@ At most three detail entries per category plus remaining count; full terminal
 report retains all evidence. Telegram UTF-16 length budget reserves footer space.
 No extra periodic messages or upstream requests. 35 focused tests, Ruff, mypy and
 secret scan passed; deployment evidence follows after verification.
+Deployed release 02338b6 October 6 at 20:57 Warsaw, no schema migration. Production
+terminal summary verified: one active/future Wisła Niebo nad Normandią redirect
+incident, zero service issues, 18 historical unresolved screenings and one missed
+check in the rolling window. Worker resumed with fresh heartbeat. Notification
+footer delivery is verified by mocked send tests; no synthetic production alert
+was sent. Existing incidents are unchanged and no alerts are replayed merely
+because formatting changed. Public website unchanged.
 
 Poster grouping follow-up October 6: the development builder and local review
 now choose one poster per cleaned title/production-year group, sharing provider
