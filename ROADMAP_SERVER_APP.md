@@ -13,6 +13,21 @@ remains empty_unconfirmed, never confirmed-empty. All-unknown runs still fail,
 and empty responses replacing known rows still warn. Health also recognizes old
 partial runs whose only uncertain scopes had no history, without rewriting them.
 Deployment/production evidence follows after release verification.
+Deployed release a8b023d to VPS October 6 about 18:59 Warsaw, no schema migration.
+Worker drained and resumed; refresh/alerts/heartbeat timers restored. Both
+schedule_refresh_stale and latest_refresh_failed_or_partial recovery messages
+were delivered successfully. Live saved diagnostics: Kultura Lalka (Rejs)
+48 available/12 unavailable/60 capacity; Wisła Lalka 443 available/499 capacity
+(worker claimed the diagnostic before the separate probe command). Worker
+heartbeat 0.072s, evaluator success, external heartbeat HTTP200, no pending
+notification deliveries after deployment. Existing historical incidents/misses
+remain attention; no recovery or replacement fabricated for old missing snapshots.
+The exact previously failed Wisła future link also worked in a read-only fresh
+probe before deployment; scheduled recovery still requires a persisted later
+observation for that same screening. Next near-term refresh is 20:10 Warsaw plus
+jitter; watch its scope outcomes and busy evening deadline coverage. Capacity
+has not increased, so deadline ordering reduces starvation without promising zero
+misses. No GitHub push or public-site change.
 
 2026-10-06 18:37 Warsaw read-only production review, rolling 20 hours: 5,493/5,499
 finished numeric-seat windows successful (99.9%), 42 booking-only observations,
