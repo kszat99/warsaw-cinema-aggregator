@@ -6,6 +6,14 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October7 owner clarification: current alert/terminal summary counts only
+unresolved upcoming screenings, excluding recovered/cutoff/rescheduled incidents
+and pending schedule verification. Remove the one-hour recent-failure grace and
+historical/missed counts from this compact summary. Detailed health/status keeps
+all historical evidence and missed-window reporting. A passed screening is not
+declared recovered; its failure simply no longer counts as a current upcoming
+screening issue. Service problems remain separately counted.
+
 October 7 reliability implementation: Multikino stays one request in flight
 across all five venues, with a two-second post-request gap instead of five;
 other providers keep five seconds. Rate-limit/block cooldowns remain unchanged.

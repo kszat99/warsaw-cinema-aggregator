@@ -16,7 +16,6 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
     generated = datetime.fromisoformat(data["generated_at"])
     now = int(generated.timestamp() * 1000)
     active = []
-    historical = []
     for incident in data.get("seat_incidents", []):
         if any(
             incident.get(key)
@@ -28,14 +27,10 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
             )
         ):
             continue
-        # Keep fresh failures visible even just after a screening has started.
-        if (
-            incident["starts_at_ms"] >= now
-            or incident["last_failure_ms"] >= now - 3600000
-        ):
+        # A passed screening cannot regain its missing snapshot. Keep it in
+        # detailed history, not the current actionable screening count.
+        if incident["starts_at_ms"] >= now:
             active.append(incident)
-        else:
-            historical.append(incident)
     services = [
         issue
         for issue in data.get("issues", [])
@@ -48,11 +43,11 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
         + generated.astimezone(ZoneInfo("Europe/Warsaw")).strftime(
             "%Y-%m-%d %H:%M:%S %Z"
         ),
-        f"Active/recent screening incidents: {len(active)} | "
+        f"Current unresolved upcoming screenings: {len(active)} | "
         f"service issues: {len(services)}",
     ]
     if not active and not services:
-        lines.append("No active or recent incidents detected.")
+        lines.append("No current unresolved screening or service issues detected.")
     for issue in services[:3]:
         lines.append("Service: " + label(issue.replace("_", " ")))
     if len(services) > 3:
@@ -69,16 +64,9 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
         )
     if len(active) > 3:
         lines.append(f"Plus {len(active) - 3} other screening incidents.")
-    lines.append(
-        f"Historical unresolved screenings: {len(historical)} | "
-        f"missed checks in report window: {data.get('seats', {}).get('missed', 0)}"
-    )
-    lines.append(
-        "Past-screening failures older than 1h are historical; "
-        "not proof of a current outage."
-    )
     pending = sum(
-        bool(i.get("verification_pending")) for i in data.get("seat_incidents", [])
+        bool(i.get("verification_pending")) and i["starts_at_ms"] >= now
+        for i in data.get("seat_incidents", [])
     )
     if pending:
         lines.append(f"Screenings awaiting schedule verification: {pending}")
