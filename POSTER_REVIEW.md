@@ -132,3 +132,39 @@ excerpts remain optional and are displayed when available; missing descriptions
 do not trigger incomplete status or additional enrichment on otherwise complete
 films. Live TMDB verification returned runtime=0 for 100 dni: Misja Zeus and
 Mistyczka; zero is treated as unknown, never displayed as an actual duration.
+
+
+### 2026-10-07 — Provider-first movie enrichment and durable local store
+
+Review enrichment now obtains cinema film metadata before TMDB. Dedicated readers
+cover Muranow, Iluzjon, Kinoteka, Multikino and Cinema City. Discovery uses actual
+repertoire movie links and Multikino's published sitemap; it does not follow
+booking/auth links. Multikino's structured film ID is checked against the booking
+film ID when available. Source fields have priority; compatible other cinema
+sources fill agreed gaps, then TMDB fills missing fields. Empty provider strings
+must not overwrite valid TMDB fields. Runtime and local premiere dates are not
+transferred between different provider pages/cuts. Conflicting originals,
+directors and production years prevent cross-source merging; ambiguity remains
+unresolved. Release dates are never silently converted into production years.
+
+All fetches are serial with one-second spacing, approved-host redirects only,
+15-second timeout and 2MB response ceiling. Catalogues cache one hour, film pages
+seven days; failed requests back off15 minutes. Cloudflare403 is recorded, not
+bypassed or treated as an absent film. Local City catalogue is currently blocked;
+other cinemas supply fallback evidence. Other brands still require dedicated
+own-page readers; existing compatible cinema fallback remains available for them.
+
+New local outputs/poster-review/film-metadata.sqlite3 persists canonical source
+pages and film-group records, TMDB identity and field provenance. Connections are
+explicitly closed; writes occur after network work in short transactions. This
+store is separate from the production seat DB, and no VPS migrations, services,
+API endpoints or public site were changed. Production integration must reuse
+these source records with durable screening/film links and a bounded worker.
+Do not present this local store as already deployed on the VPS.
+
+Live review: Tony106min/Matt Johnson and Odyseja172min/Christopher Nolan from
+Kinoteka; Resident Evil95min/Zach Cregger, Zaproszenie108min/Olivia Wilde also from
+Kinoteka. Multikino provides Rolling Loud96min/Jeremy Garelick, SB19concert129min
+and 100 dni: Misja Zeus110min (TMDB had runtime0). Latest changing daily sample:
+47groups,42complete,4incomplete,1without metadata (Lalka ale to horror).
+Descriptors retain source attribution; plot excerpts optional and bounded24words.

@@ -190,7 +190,10 @@ async def enrich_posters(screenings, service, overrides=None, film_details=None)
     review = []
     for (title, year), members in groups.items():
         metadata = list({details_for(s)["source_url"]: details_for(s) for s in members if details_for(s)}.values())
-        primary = next((m for m in metadata if m.get("synopsis_excerpt")), metadata[0] if metadata else {})
+        primary = metadata[0] if metadata else {}
+        if primary:
+            from .provider_films import merge_provider
+            primary = merge_provider(primary, metadata)
         detail_posters = [safe_image(m.get("poster_url")) for m in metadata if safe_image(m.get("poster_url"))]
         candidates = {}
         corrections = []

@@ -136,6 +136,7 @@ def test_source_runtime_and_year_are_preserved_with_per_field_provenance(tmp_pat
         "source_url": "https://cinema.example/film",
         "director": "Cinema director",
         "synopsis_excerpt": None,
+        "cast": "",
     }
     row = {
         "title": "Avengers: Koniec gry",
@@ -155,6 +156,8 @@ def test_source_runtime_and_year_are_preserved_with_per_field_provenance(tmp_pat
 
     asyncio.run(run())
     metadata = row["film_metadata"]
+    assert metadata["cast"] == "Robert Downey Jr."
+    assert metadata["field_sources"]["cast"].startswith("https://www.themoviedb.org/")
     assert metadata["runtime_minutes"] == 200
     assert metadata["runtime_scope"] == "cinema_film_page"
     assert metadata["field_sources"]["runtime_minutes"] == source["source_url"]

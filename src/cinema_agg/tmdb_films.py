@@ -212,7 +212,11 @@ class TMDBFilmService:
                     continue
                 combined = {
                     **metadata,
-                    **{k: v for k, v in previous.items() if v is not None},
+                    **{
+                        k: v
+                        for k, v in previous.items()
+                        if v is not None and v != "" and v != [] and v != {}
+                    },
                 }
                 if evidence:
                     combined["identity_evidence"] = evidence
@@ -236,8 +240,8 @@ class TMDBFilmService:
                         )
                 combined["field_sources"] = {
                     k: (
-                        previous["source_url"]
-                        if previous.get(k) is not None
+                        previous.get("field_sources", {}).get(k, previous["source_url"])
+                        if previous.get(k)
                         else metadata["source_url"]
                     )
                     for k in (
