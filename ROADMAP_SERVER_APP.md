@@ -6,6 +6,34 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October7 — broad TMDB metadata fallback and edition-aware review
+
+Prior15-group coverage reflected cinema-page enrichment limited to Muranów and
+Iluzjon, not all films we could identify. --film-details now additionally resolves
+TMDB identity for film groups even when a cinema poster already exists. Unique
+exact translated/original title matches only, with known-year constraints; no
+automatic newest-result choice. Fetch movie details plus credits once per TMDB ID
+with7-day cache. Cinema metadata wins; mixed-source fields retain individual source
+URLs. Failed/ambiguous identities remain visible with a reason and warnings file.
+
+Known terminal edition labels 'wersja rozszerzona / Infinity Vision' and language/
+prelecture annotations normalize to the underlying film for metadata grouping;
+all raw labels and booking links stay attached to screenings. Avengers extended
+variants now share Avengers: Endgame, TMDB299534, original release2019, Russo
+directors, cast and plot. TMDB runtime explicitly describes the base film and must
+not replace an extended-cut screening's duration. TMDB release year is separate
+from production year and is not a Polish release or re-release date.
+
+Current upcoming-only review:43/51 groups enriched,393 screenings. Eight groups
+without metadata: Resident Evil, SB19 concert, Rolling Loud, Odyseja, Marsupilami,
+Tony, Lalka (ale to horror), Zaproszenie. Nine identity warnings include a partial
+Lalka cinema metadata entry without a unique TMDB fallback. Next improve those
+using official cinema movie details/year/director rather than fuzzy/newest guesses.
+18 focused tests pass; local review only, no production DB/worker/API change.
+Final suite354 passed; Ruff and existing server typing checks passed. Review HTML
+verified Avengers director credits and extended-cut/runtime notice. Source scanner
+checked160 files with zero findings.
+
 ### October7 — film detail enrichment implemented for local review
 
 Independent review CLI now supports --film-details for Muranów/Iluzjon. Discover

@@ -137,8 +137,10 @@ class PosterService:
 def film_title(title):
     """Strip known exhibition labels, preserving substantive title/subtitle words."""
     title = html.unescape(title)
+    title = re.sub(r"\s*[-–]\s*wersja rozszerzona(?:\s+Infinity Vision)?\s*$", "", title, flags=re.I)
+    title = re.sub(r"\s*\[(?:english friendly|pokaz z prelekcją)\]\s*$", "", title, flags=re.I)
     title = re.sub(r"\(\s*(?:19\d{2}|20\d{2}|Kultura|Rejs|Mała Sala|Duża Sala|Sala [A-D])\s*\)", "", title, flags=re.I)
-    title = re.sub(r"\s*\|\s*(?:Młode Horyzonty|DKF|Kino Seniora).*$", "", title, flags=re.I)
+    title = re.sub(r"\s*\|\s*(?:Młode Horyzonty|DKF|Kino Seniora|Polityczny Klub Filmowy).*$", "", title, flags=re.I)
     title = re.sub(r"(?:\s*[-–]\s*)?(?:ukraiński dubbing|dubbing|napisy|lektor|IMAX|3D|2D|UA)\s*$", "", title, flags=re.I)
     return title.strip()
 
@@ -246,13 +248,20 @@ def write_review(rows, directory, scope_note=None):
         if links:
             booking = '<details><summary>Booking links for included screenings</summary><ul>' + links + '</ul></details>'
         metadata = row.get('film_metadata', {})
+        if not metadata and row.get('metadata_reason'):
+            details += '<p>Film metadata: ' + esc(row['metadata_reason']) + '</p>'
         facts = []
-        for key, caption in [('production_year', 'Production year'), ('original_title', 'Original title'), ('director', 'Director'), ('runtime_minutes', 'Runtime (minutes)')]:
+        for key, caption in [('production_year', 'Production year'), ('release_year', 'Original film release year (TMDB)'), ('original_title', 'Original title'), ('director', 'Director'), ('runtime_minutes', 'Base-film runtime (minutes)' if metadata.get('runtime_scope') == 'base_film' else 'Runtime (minutes)')]:
             if metadata.get(key):
                 facts.append(f'<dt>{caption}</dt><dd>{esc(metadata[key])}</dd>')
         enrichment = '<dl>' + ''.join(facts) + '</dl>' if facts else ''
+        if metadata.get('runtime_scope') == 'base_film' and any('wersja rozszerzona' in b.get('title_raw', '').casefold() for b in row.get('booking_links', [])):
+            enrichment += '<p>Extended edition: metadata describes the underlying film. Extended-cut runtime is not verified.</p>'
         if metadata.get('synopsis_excerpt'):
-            enrichment += '<p><strong>Plot — short source excerpt</strong><br>' + esc(metadata['synopsis_excerpt']) + '</p>'
+            excerpt = metadata['synopsis_excerpt']
+            if not excerpt.endswith(('.', '!', '?', '…')):
+                excerpt += '…'
+            enrichment += '<p><strong>Plot — short source excerpt</strong><br>' + esc(excerpt) + '</p>'
         for source in row.get('metadata_sources', []):
             if safe_image(source.get('source_url')):
                 enrichment += f'<p><a rel="noreferrer" href="{esc(source["source_url"])}">Film details / full description · {esc(source["cinema_id"])}</a></p>'

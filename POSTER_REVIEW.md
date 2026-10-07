@@ -88,3 +88,13 @@ Requests are serial with one-second spacing. Discovery is cached for an hour and
 film pages for seven days in `film-details-cache.json`; repeated screenings reuse
 the same canonical page. `film-detail-warnings.json` records safe fetch/identity
 warnings. No automatic film enrichment has been deployed to the VPS yet.
+
+The same flag also fills missing metadata from TMDB even when a cinema already
+supplies a poster. Unique exact-title/known-year matches retrieve movie details
+and director/cast credits, cached seven days per TMDB ID. Existing cinema posters
+are preserved. Ambiguous titles show a metadata reason and remain unresolved.
+TMDB's original release year is labelled separately from production year.
+Extended-edition/Infinity Vision screenings share underlying-film metadata while
+retaining raw edition labels; TMDB runtime is labelled as base-film runtime and
+must not be treated as the extended screening duration. `field_sources` records
+provenance when cinema and TMDB fields are combined.

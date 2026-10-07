@@ -42,6 +42,12 @@ async def main():
         print(f"Film details: {len(metadata)} cinema/title identities; {len(details.errors)} fetch/identity warnings")
         (args.output / "film-detail-warnings.json").write_text(json.dumps(details.errors, ensure_ascii=False, indent=2), encoding="utf-8")
     rows = await enrich_posters(screenings, service, overrides, metadata)
+    if args.film_details:
+        from cinema_agg.tmdb_films import TMDBFilmService
+        fallback = TMDBFilmService(args.output / "tmdb-film-details-cache.json")
+        await fallback.enrich(rows, service)
+        print(f"Enriched film groups: {sum(bool(r.get('film_metadata')) for r in rows)}/{len(rows)}; TMDB warnings: {len(fallback.errors)}")
+        (args.output / "film-detail-warnings.json").write_text(json.dumps(details.errors + fallback.errors, ensure_ascii=False, indent=2), encoding="utf-8")
     service.save_cache()
     write_review(rows, args.output, scope_note)
     print(f"Review: {args.output / 'index.html'} ({len(rows)} film groups from {len(screenings)} screenings)")
