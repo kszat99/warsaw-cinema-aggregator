@@ -69,3 +69,22 @@ uses its own cache and does not change the website's cached posters, database,
 screening times or seat jobs. The current live site/maintenance checkout and VPS
 services are unchanged. The VPS collector already stores cinema poster URLs;
 no background poster worker has been installed yet.
+
+Film details review (October7):
+
+```powershell
+uv run python scripts/review_posters.py outputs/poster-review/source-screenings.json --today-upcoming --film-details
+```
+
+Muranów/Iluzjon cards now show production year, original title, director, runtime,
+a brief attributed plot excerpt and cinema film-page links. Programme labels stay
+on individual screening links; corroborated film titles/years share posters. Film
+page posters take precedence over older schedule images. Gallery stills and
+programme banners are not treated as posters. TMDB checks both translated and
+original titles; conflicting years remain visible candidates requiring review.
+Production year is not a Polish release date or the date of a re-release.
+
+Requests are serial with one-second spacing. Discovery is cached for an hour and
+film pages for seven days in `film-details-cache.json`; repeated screenings reuse
+the same canonical page. `film-detail-warnings.json` records safe fetch/identity
+warnings. No automatic film enrichment has been deployed to the VPS yet.

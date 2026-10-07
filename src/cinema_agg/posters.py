@@ -62,8 +62,10 @@ class PosterService:
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
         self.cache_path.write_text(json.dumps({"version": 2, "entries": self.cache}, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    async def resolve(self, title_raw):
+    async def resolve(self, title_raw, original_title=None):
         titles = clean_title_search_candidates(title_raw)
+        if original_title and original_title not in titles:
+            titles.append(original_title)
         year_match = re.search(r"\((19\d{2}|20\d{2})\)", title_raw)
         year = year_match.group(1) if year_match else None
         key = json.dumps([titles, year], ensure_ascii=False)
@@ -92,6 +94,11 @@ class PosterService:
                     response = await client.get("https://api.themoviedb.org/3/search/movie", params=params)
                     response.raise_for_status()
                     results.extend(response.json().get("results", []))
+                if year and original_title and not results:
+                    # Expose a conflicting candidate for review; keep year strict.
+                    response = await client.get("https://api.themoviedb.org/3/search/movie", params={"api_key": self.api_key, "query": original_title, "language": "pl-PL", "include_adult": "false"})
+                    response.raise_for_status()
+                    results.extend(response.json().get("results", []))
             match = choose_match(results, titles, year)
             candidates = {}
             keys = {title_key(t) for t in titles}
@@ -115,6 +122,8 @@ class PosterService:
                 }
             decision["candidates"] = sorted(candidates.values(), key=lambda c:
                                             (c["exact_title"], c["release_date"]), reverse=True)[:5]
+            if not match and year and any(c["exact_title"] and not c["release_date"].startswith(str(year)) for c in candidates.values()):
+                decision["reason"] = "Exact title candidate conflicts with supplied production year; review required"
             if match:
                 poster = match["poster_path"]
                 if re.fullmatch(r"/[A-Za-z0-9_.-]+", poster):
@@ -143,7 +152,9 @@ FILM_ALIASES = {
 }
 
 
-def film_identity(screening):
+def film_identity(screening, details=None):
+    if details and details.get("production_year") and details.get("original_title") and details.get("director"):
+        return details["display_title"], str(details["production_year"])
     title = film_title(screening.title_raw)
     year_match = re.search(r"\((19\d{2}|20\d{2})\)", screening.title_raw)
     year = year_match.group(1) if year_match else None
@@ -153,13 +164,16 @@ def film_identity(screening):
     return title, year
 
 
-async def enrich_posters(screenings, service, overrides=None):
+async def enrich_posters(screenings, service, overrides=None, film_details=None):
     """Resolve a poster once per conservative title/year group, across venues."""
     overrides = overrides or {}
+    film_details = film_details or {}
+    def details_for(screening):
+        return film_details.get(f"{screening.cinema_id}|{screening.title_raw}", {})
     grouped = {}
     years_by_title = {}
     for screening in screenings:
-        display_title, year = film_identity(screening)
+        display_title, year = film_identity(screening, details_for(screening))
         title = title_key(display_title)
         years_by_title.setdefault(title, set())
         if year:
@@ -173,29 +187,33 @@ async def enrich_posters(screenings, service, overrides=None):
         groups.setdefault((title, resolved_year), []).extend(members)
     review = []
     for (title, year), members in groups.items():
+        metadata = list({details_for(s)["source_url"]: details_for(s) for s in members if details_for(s)}.values())
+        primary = next((m for m in metadata if m.get("synopsis_excerpt")), metadata[0] if metadata else {})
+        detail_posters = [safe_image(m.get("poster_url")) for m in metadata if safe_image(m.get("poster_url"))]
         candidates = {}
         corrections = []
         for screening in members:
             override = safe_image(overrides.get(f"{screening.cinema_id}|{screening.title_raw}"))
             if override and override not in corrections:
                 corrections.append(override)
-            image = safe_image(screening.poster_url)
+            image = safe_image(details_for(screening).get("poster_url")) or safe_image(screening.poster_url)
             if image:
                 source = candidates.setdefault(image, set())
                 source.add(screening.cinema_name)
         # Prefer the provider image corroborated by most distinct venues; stable tie-break.
         alternatives = [{"url": image, "cinemas": sorted(names)} for image, names in sorted(candidates.items(), key=lambda item: (-len(item[1]), item[0]))]
-        if corrections or alternatives:
-            url = corrections[0] if corrections else alternatives[0]["url"]
+        if corrections or alternatives or detail_posters:
+            url = corrections[0] if corrections else (detail_posters[0] if detail_posters else alternatives[0]["url"])
             decision = {"url": url, "source": "override" if corrections else "cinema", "reason": "Reviewed correction shared across matching screenings" if corrections else "Cinema-provided image shared across matching screenings; visual verification recommended"}
         else:
-            lookup_title = film_identity(members[0])[0] + (f" ({year})" if year else "")
-            decision = await service.resolve(lookup_title)
+            display = film_identity(members[0], details_for(members[0]))[0]
+            lookup_title = display + (f" ({year})" if year else "")
+            decision = await service.resolve(lookup_title, original_title=primary["original_title"]) if primary.get("original_title") else await service.resolve(lookup_title)
         for screening in members:
             screening.poster_url = decision["url"]
         names = sorted({s.cinema_name for s in members})
         links = list({(s.cinema_name, s.booking_url): {"cinema": s.cinema_name, "url": s.booking_url, "starts_at": s.starts_at.isoformat(), "title_raw": s.title_raw} for s in members if s.booking_url}.values())
-        review.append({"film_key": json.dumps([title, year]), "title": film_identity(members[0])[0], "year": year, "cinema": ", ".join(names), "cinema_id": members[0].cinema_id, "cinemas": names, "screening_count": len(members), "booking_url": members[0].booking_url, "booking_links": links, "alternatives": alternatives, "identity_note": "Exact cleaned title; verify identity visually" if not year else "Exact cleaned title and supplied year", **decision})
+        review.append({"film_key": json.dumps([title, year]), "title": film_identity(members[0], details_for(members[0]))[0], "year": year, "cinema": ", ".join(names), "cinema_id": members[0].cinema_id, "cinemas": names, "screening_count": len(members), "booking_url": members[0].booking_url, "booking_links": links, "alternatives": alternatives, "film_metadata": primary, "metadata_sources": metadata, "identity_note": "Exact cleaned title; verify identity visually" if not year else "Exact cleaned title and supplied year", **decision})
     return review
 
 
@@ -227,7 +245,18 @@ def write_review(rows, directory, scope_note=None):
         links = ''.join(f'<li><a href="{esc(link["url"])}" rel="noreferrer">{esc(link["cinema"])} · {esc(link.get("starts_at", ""))} · {esc(link.get("title_raw", ""))}</a></li>' for link in row.get('booking_links', []) if safe_image(link['url']))
         if links:
             booking = '<details><summary>Booking links for included screenings</summary><ul>' + links + '</ul></details>'
-        cards.append(f'<article data-missing="{str(not bool(row["url"])).lower()}">{image}<h2>{esc(row["title"])}</h2><p>{esc(row["cinema"])}</p><p>{esc(row["source"])}: {esc(row["reason"])}</p>{booking}{details}{suggestions}</article>')
+        metadata = row.get('film_metadata', {})
+        facts = []
+        for key, caption in [('production_year', 'Production year'), ('original_title', 'Original title'), ('director', 'Director'), ('runtime_minutes', 'Runtime (minutes)')]:
+            if metadata.get(key):
+                facts.append(f'<dt>{caption}</dt><dd>{esc(metadata[key])}</dd>')
+        enrichment = '<dl>' + ''.join(facts) + '</dl>' if facts else ''
+        if metadata.get('synopsis_excerpt'):
+            enrichment += '<p><strong>Plot — short source excerpt</strong><br>' + esc(metadata['synopsis_excerpt']) + '</p>'
+        for source in row.get('metadata_sources', []):
+            if safe_image(source.get('source_url')):
+                enrichment += f'<p><a rel="noreferrer" href="{esc(source["source_url"])}">Film details / full description · {esc(source["cinema_id"])}</a></p>'
+        cards.append(f'<article data-missing="{str(not bool(row["url"])).lower()}">{image}<h2>{esc(row["title"])}</h2><p>{esc(row["cinema"])}</p><p>{esc(row["source"])}: {esc(row["reason"])}</p>{enrichment}{booking}{details}{suggestions}</article>')
     page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Poster review</title><style>body{font:16px system-ui;background:#eee;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:16px}img,.missing{width:100%;height:300px;object-fit:contain}h2{font-size:20px}</style><h1>Poster review</h1><p>One card per film group. Posters are shared across matching screenings; conflicting supplied years stay separate. Cinema images are preferred; Unique exact-title TMDB matches are accepted; ambiguous results remain suggestions. Images load from their source when you open this file.</p><input id="filter" placeholder="Search title or cinema" aria-label="Search review" style="padding:12px;margin-bottom:20px;width:80%"><label style="display:block;margin-bottom:20px"><input type="checkbox" id="missing-only"> Only entries without a confident poster</label><main>' + ''.join(cards) + '</main><script>const search=document.getElementById("filter"),missing=document.getElementById("missing-only");function applyFilters(){const q=search.value.toLocaleLowerCase();document.querySelectorAll("article").forEach(card=>card.hidden=!(card.textContent.toLocaleLowerCase().includes(q)&&(!missing.checked||card.dataset.missing==="true")));}search.addEventListener("input",applyFilters);missing.addEventListener("change",applyFilters);</script>'
     page += '<footer><p>Candidate metadata and images: <a href="https://www.themoviedb.org/">TMDB</a>. This review uses the TMDB API but is not endorsed or certified by TMDB.</p></footer>'
     if scope_note:

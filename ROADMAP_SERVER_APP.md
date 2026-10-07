@@ -6,6 +6,47 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October7 — film detail enrichment implemented for local review
+
+Independent review CLI now supports --film-details for Muranów/Iluzjon. Discover
+explicit Muranów film links from its repertoire; use Iluzjon's existing film-info
+links, canonicalized without screening query parameters. Serial read-only HTTPS
+fetches, approved hosts/routes and bounded redirects/body size; one-second gap.
+Cache repertoire discovery1h and film pages7days, once per canonical film page.
+Failed requests are not cached as successes or repeated for every screening in
+the same run. Safe warnings in film-detail-warnings.json; no credentials stored.
+
+Extract original/display titles, production year (not Polish release date),
+director, runtime, optional cast, explicit poster and attributed plot excerpt.
+Choose dedicated poster fields/filenames rather than gallery stills or banners.
+Source heading must match the screening; explicit supplied-year conflicts reject
+enrichment. Programme-labelled Róża can group as Róża (2026), retaining full raw
+programme titles on booking links. Title/year grouping remains provisional; stable
+film IDs and cross-source identity conflict handling are subsequent DB work.
+
+TMDB fallback searches both translated and original titles, retaining exact-title
+and known-year constraints. A no-result year search can expose unfiltered candidates
+for human review but never auto-accept a conflicting year. Cinema-page metadata
+and all source links now appear in the review gallery. Plot snippets are short
+source excerpts (up to24 words), not AI-generated summaries; full text stays on
+the linked cinema page. Expandable richer plot summaries are later work.
+
+Fresh read-only VPS export, upcoming October7 only:53 film groups,431 screenings,
+16 cinema/title metadata identities shared into15 film groups,0 fetch/identity
+warnings. Love Lies Bleeding (2024) and Orlando (1992) posters obtained directly;
+Róża preview shares the ordinary film poster. Totoro, Szopy w natarciu and Angel's
+Egg match translated titles despite romanized originals. One unresolved poster:
+Podglądacz/Peeping Tom source year1957 versus TMDB1960; candidates visible, no
+automatic override.13 focused tests passed, Ruff and secret scan passed.
+Final full suite349 passed; existing server typing checks passed. Generated HTML
+verified53 cards, requested film metadata/source links present, one missing poster.
+
+Review-only rollout; no production enrichment worker, film DB migration or API
+fields deployed. Public site, live schedule collection and seat jobs unchanged.
+Next: visually verify review, then persist film/source identities and enrichment
+in a separate background job, expose metadata through the API, and surface true
+identity conflicts for review. Keep enrichment outside seat deadlines/DB writes.
+
 October7 owner clarification: current alert/terminal summary counts only
 unresolved upcoming screenings, excluding recovered/cutoff/rescheduled incidents
 and pending schedule verification. Remove the one-hour recent-failure grace and

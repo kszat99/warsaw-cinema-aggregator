@@ -18,6 +18,7 @@ async def main():
     parser.add_argument("--output", type=Path, default=Path("outputs/poster-review"))
     parser.add_argument("--overrides", type=Path, help='JSON mapping "cinema_id|exact raw title" to reviewed image URL')
     parser.add_argument("--today-upcoming", action="store_true", help="Only future starts today in Europe/Warsaw")
+    parser.add_argument("--film-details", action="store_true", help="Enrich from cached Muranów/Iluzjon film pages")
     args = parser.parse_args()
     data = json.loads(args.input.read_text(encoding="utf-8-sig"))
     screenings = [Screening.model_validate(row) for row in data["screenings"]]
@@ -33,7 +34,14 @@ async def main():
         scope_note = "Upcoming screenings today only; generated " + now.strftime("%Y-%m-%d %H:%M:%S %Z")
     overrides = json.loads(args.overrides.read_text(encoding="utf-8")) if args.overrides else {}
     service = PosterService(TMDB_API_KEY, args.output / "cache.json")
-    rows = await enrich_posters(screenings, service, overrides)
+    metadata = {}
+    if args.film_details:
+        from cinema_agg.film_details import FilmDetailService
+        details = FilmDetailService(args.output / "film-details-cache.json")
+        metadata = await details.enrich(screenings)
+        print(f"Film details: {len(metadata)} cinema/title identities; {len(details.errors)} fetch/identity warnings")
+        (args.output / "film-detail-warnings.json").write_text(json.dumps(details.errors, ensure_ascii=False, indent=2), encoding="utf-8")
+    rows = await enrich_posters(screenings, service, overrides, metadata)
     service.save_cache()
     write_review(rows, args.output, scope_note)
     print(f"Review: {args.output / 'index.html'} ({len(rows)} film groups from {len(screenings)} screenings)")
