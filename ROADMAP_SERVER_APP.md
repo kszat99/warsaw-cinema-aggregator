@@ -6,6 +6,21 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 7 — resume: production enrichment is running
+
+Movie metadata storage and the separate hourly worker are deployed on the VPS
+(schema0012_film_metadata). First bounded batch and cached runtime-scope correction
+both completed:39film groups processed per run,71source pages,3306stored screening
+links across publications,24verified TMDB film records. Further title groups are
+processed incrementally each hour. Missing/ambiguous metadata remains a coverage
+gap rather than a seat-collector outage. Public website and API responses unchanged.
+
+Accepted display fields: posters, original title, director, runtime, genres and
+ top-billed actors; descriptions excluded. Next milestone: database-backed film
+metadata and seating/booking availability API, then mobile-friendly frontend.
+See docs/film-enrichment.md for monitoring and production structure.
+
+
 ### October7 — broad TMDB metadata fallback and edition-aware review
 
 Prior15-group coverage reflected cinema-page enrichment limited to Muranów and
@@ -1965,3 +1980,27 @@ run cached enrichment separately from time-sensitive seat collection, expose the
 accepted fields through the database-backed API, and display them in the redesigned
 mobile-friendly film cards/details. Preserve source-specific runtime/cut warnings,
 missing values and disagreements rather than inventing metadata.
+
+### 2026-10-07 — Production film storage and hourly worker
+
+Implemented migration0012_film_metadata: durable/provisional film identities,
+source evidence, immutable snapshot/ordinal film links and auditable worker runs.
+Separate paced worker processes up to40title groups hourly; network work occurs
+outside production transactions, publication writes at most50links per batch.
+Accepted metadata fields only; provider-specific runtime/release dates remain
+scoped, original schedule/seat data unchanged. Cached source reads, ambiguity and
+missing fields remain visible. Enrichment failure/stuck/stale/key configuration
+conditions are included in pilot status and existing failure/recovery alerts.
+
+Validation: final full suite369passed, lint, existing server typing and secret
+scan passed. New managed backup includes3306metadata links; full integrity and
+foreign-key validation passed. Installed package sources match the final wheel.
+Deployed and verified on the VPS: first batch3302screening links/39film groups;
+cached corrected run3298links/39groups,71source pages total. The service completed
+with no technical run failure; source warnings include one City403, two rejected
+page matches and nine uncertain TMDB identities. Hourly timer enabled; worker
+heartbeat fresh,99.1%seat coverage,no overdue jobs or current service issues.
+Maintenance lasted11seconds; rollback package and consistent pre-migration DB
+retained. See docs/film-enrichment.md.
+Next after live verification: database-backed API film metadata/availability, then
+mobile-friendly frontend. Additional matching refinements are not a release gate.

@@ -223,7 +223,14 @@ class ProviderFilmService(FilmDetailService):
                 and candidates
                 and all(compatible(candidates[0], m) for m in candidates)
             ):
-                own = candidates[0]
+                own = dict(candidates[0])
+                # Fallback identifies the film, not this provider's runtime/cut.
+                for field in ("runtime_minutes", "provider_release_date", "runtime_scope"):
+                    own.pop(field, None)
+                own["field_sources"] = {
+                    k: v for k, v in own.get("field_sources", {}).items()
+                    if k not in {"runtime_minutes", "provider_release_date"}
+                }
             if own:
                 result[key] = merge_provider(own, candidates)
         self.store.save(all_metadata)

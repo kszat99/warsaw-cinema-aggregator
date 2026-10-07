@@ -1,0 +1,11 @@
+[Unit]
+Description=Incremental film enrichment each hour
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=180
+Unit=cinema-film-enrichment.service
+
+[Install]
+WantedBy=timers.target

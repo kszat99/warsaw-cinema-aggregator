@@ -173,6 +173,7 @@ async def enrich_posters(screenings, service, overrides=None, film_details=None)
     film_details = film_details or {}
     def details_for(screening):
         return film_details.get(f"{screening.cinema_id}|{screening.title_raw}", {})
+    ordinals = {id(screening): index for index, screening in enumerate(screenings)}
     grouped = {}
     years_by_title = {}
     for screening in screenings:
@@ -219,7 +220,7 @@ async def enrich_posters(screenings, service, overrides=None, film_details=None)
             screening.poster_url = decision["url"]
         names = sorted({s.cinema_name for s in members})
         links = list({(s.cinema_name, s.booking_url): {"cinema": s.cinema_name, "url": s.booking_url, "starts_at": s.starts_at.isoformat(), "title_raw": s.title_raw} for s in members if s.booking_url}.values())
-        review.append({"film_key": json.dumps([title, year]), "title": film_identity(members[0], details_for(members[0]))[0], "year": year, "cinema": ", ".join(names), "cinema_id": members[0].cinema_id, "cinemas": names, "screening_count": len(members), "booking_url": members[0].booking_url, "booking_links": links, "alternatives": alternatives, "film_metadata": primary, "metadata_sources": metadata, "identity_note": "Exact cleaned title; verify identity visually" if not year else "Exact cleaned title and supplied year", **decision})
+        review.append({"screening_ordinals": [ordinals[id(s)] for s in members], "film_key": json.dumps([title, year]), "title": film_identity(members[0], details_for(members[0]))[0], "year": year, "cinema": ", ".join(names), "cinema_id": members[0].cinema_id, "cinemas": names, "screening_count": len(members), "booking_url": members[0].booking_url, "booking_links": links, "alternatives": alternatives, "film_metadata": primary, "metadata_sources": metadata, "identity_note": "Exact cleaned title; verify identity visually" if not year else "Exact cleaned title and supplied year", **decision})
     return review
 
 

@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
-SCHEMA_REVISION = "0011_planner_index"
+SCHEMA_REVISION = "0012_film_metadata"
 BUSY_TIMEOUT_MS = 5000
 
 

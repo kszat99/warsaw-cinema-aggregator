@@ -16,6 +16,7 @@ from .backups import candidates
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_health, latest_heartbeat
 from .horizon import horizon_health
+from .film_enrichment import metadata_health
 from .issue_summary import current_issue_summary
 from .offsite import health as offsite_health
 from .seat_incidents import classify_saved_availability, incidents
@@ -282,7 +283,12 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     evaluator = evaluator_health(path, now)
     offsite = offsite_health(path, now)
     horizon = horizon_health(path, now)
+    films = metadata_health(path, now)
     issues = []
+    if films["status"] not in {"not_started", "running", "complete"} or (
+        films["status"] == "running" and films.get("previous_problem")
+    ):
+        issues.append("film_enrichment_attention")
     if horizon["status"] not in {"not_configured", "running", "complete"} or (
         horizon["status"] == "running" and horizon.get("previous_problem")
     ):
@@ -412,6 +418,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "alert_evaluator": evaluator,
         "offsite_backup": offsite,
         "horizon": horizon,
+        "film_enrichment": films,
         "seat_incidents": seat_incidents,
         "evidence": {
             "problem_jobs": [
@@ -637,6 +644,7 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
+    "film_enrichment_attention": "Movie enrichment failed, stuck or stale. Seat collection is separate; inspect sudo journalctl -u cinema-film-enrichment -n 30 --no-pager.",
     "horizon_refresh_attention": "Future-date refresh needs attention. Today/tomorrow "
     "refresh and seat collection are separate. Inspect horizon details below and "
     "sudo journalctl -u cinema-horizon -n 30 --no-pager.",
@@ -852,6 +860,8 @@ def render(data: dict[str, Any]) -> str:
     ):
         lines.extend("  " + line for line in refresh_explanation(data))
     lines.extend("  " + line for line in horizon_explanation(data))
+    f = data.get("film_enrichment", {})
+    lines.append(f"  Movie enrichment: {f.get('status', 'not_started')} | last completion {local_time(f.get('finished_at_ms'))} | groups {f.get('film_count', 0)} | linked screenings {f.get('screening_count', 0)} | source warnings {f.get('warnings_count', 0)} | error {f.get('error_type') or 'none'}")
     storage = data.get("storage")
     if storage:
         lines.append(

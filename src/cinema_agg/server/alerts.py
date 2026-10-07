@@ -49,6 +49,9 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
                 f"Error: {safe_label(offsite.get('error_type', 'none'))}",
             ]
         )
+    if issue == "film_enrichment_attention":
+        f = data.get("film_enrichment", {})
+        lines.extend([f"State: {f.get('status')} | age: {f.get('age_minutes')} minutes", f"Error: {f.get('error_type') or 'no completion within expected interval'}", "Movie metadata only; this warning does not mean seat collection failed."])
     evidence = data.get("evidence", {})
     rows = (
         evidence.get("failed_attempts", [])

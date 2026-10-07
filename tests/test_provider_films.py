@@ -141,6 +141,7 @@ def test_blocked_own_provider_uses_other_cinema_page_and_persists(tmp_path):
         ):
             result = await service.enrich(rows)
         assert result["1074|Tony"]["director"] == "Matt Johnson"
+        assert "runtime_minutes" not in result["1074|Tony"]
         assert service.errors[0]["http_status"] == 403
         assert (
             service.store.sources()["https://kinoteka.pl/film/tony/"]["runtime_minutes"]
