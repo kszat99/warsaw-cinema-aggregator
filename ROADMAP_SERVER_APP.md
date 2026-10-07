@@ -13,6 +13,11 @@ historical/missed counts from this compact summary. Detailed health/status keeps
 all historical evidence and missed-window reporting. A passed screening is not
 declared recovered; its failure simply no longer counts as a current upcoming
 screening issue. Service problems remain separately counted.
+Releaseec4d0a7 applied atomically to the summary module while the full refresh
+continued; all other packaged Python modules verified identical.22 focused tests,
+strict lint and typing passed. Live13:11 CEST summary still showed nine unresolved
+upcoming screenings, genuinely future events rather than the removed recent
+past-screening grace. Worker heartbeat0.085s. No historical observations changed.
 
 October 7 reliability implementation: Multikino stays one request in flight
 across all five venues, with a two-second post-request gap instead of five;
