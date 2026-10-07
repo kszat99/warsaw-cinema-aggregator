@@ -1,6 +1,7 @@
 """Read-only Amondo booking API; never substitute a nearby screening."""
 
 import json
+import re
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -9,7 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 
-from .seat_providers import transport_outcome
+from .seat_providers import transport_details, transport_outcome
 
 
 def booking_identity(url: str) -> tuple[str, str]:
@@ -18,7 +19,7 @@ def booking_identity(url: str) -> tuple[str, str]:
     if (
         parts.scheme != "https"
         or parts.netloc not in {"biletomat.pl", "kicket.com"}
-        or parts.path != "/embeddables/repertoire"
+        or parts.path.rstrip("/") != "/embeddables/repertoire"
         or set(query) != {"organizerId", "showId"}
         or query.get("organizerId") != ["1772"]
         or len(query.get("showId", [])) != 1
@@ -28,7 +29,9 @@ def booking_identity(url: str) -> tuple[str, str]:
     return "1772", query["showId"][0]
 
 
-def probe(client: httpx.Client, show_id: str, starts_at_ms: int) -> dict[str, Any]:
+def probe(
+    client: httpx.Client, show_id: str, starts_at_ms: int, *, title: str | None = None
+) -> dict[str, Any]:
     if not show_id.isdigit():
         raise ValueError("Invalid Amondo show ID")
     result: dict[str, Any] = dict(
@@ -83,6 +86,19 @@ def probe(client: httpx.Client, show_id: str, starts_at_ms: int) -> dict[str, An
                 "Exact screening absent from Amondo repertoire; "
                 "sales cutoff is not established"
             )
+            if title:
+                try:
+                    page = client.get(
+                        "https://kinoamondo.pl/repertuar/", follow_redirects=False
+                    )
+                    page.raise_for_status()
+                    if page.status_code == 200 and len(page.content) <= 2_000_000:
+                        evidence = sold_out_evidence(page.text, title, starts_at_ms)
+                        if evidence:
+                            result["outcome"] = "sales_unavailable"
+                            details.update(evidence)
+                except httpx.HTTPError as error:
+                    details["repertoire_verification"] = transport_details(error)
             return result
         if len(matches) != 1:
             raise ValueError("Ambiguous screening identity")
@@ -155,10 +171,12 @@ def probe(client: httpx.Client, show_id: str, starts_at_ms: int) -> dict[str, An
             "blocked" if error.response.status_code in {403, 429} else "upstream_error"
         )
         details["reason"] = "Amondo booking API returned an HTTP error"
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as error:
+        result.setdefault("diagnostics", {}).update(transport_details(error))
         result["outcome"] = "timeout"
         details["reason"] = "Amondo booking API timed out"
     except httpx.HTTPError as error:
+        result.setdefault("diagnostics", {}).update(transport_details(error))
         result["outcome"] = transport_outcome(error)
         details["reason"] = "Amondo booking API connection failed"
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -166,3 +184,47 @@ def probe(client: httpx.Client, show_id: str, starts_at_ms: int) -> dict[str, An
             "Amondo response failed identity, structure or seat-count validation"
         )
     return result
+
+
+def sold_out_evidence(
+    html: str, title: str, starts_at_ms: int
+) -> dict[str, Any] | None:
+    """Require date, exact title and time before trusting sold-out prose."""
+    start = datetime.fromtimestamp(starts_at_ms / 1000, ZoneInfo("Europe/Warsaw"))
+    tabs = BeautifulSoup(html, "html.parser").find("div", class_="fw-tabs")
+    if tabs is None:
+        return None
+    dates = tabs.find("ul")
+    if dates is None:
+        return None
+    labels = dates.find_all("li")
+    panels = tabs.find_all("div", recursive=False)
+    for label, panel in zip(labels, panels, strict=False):
+        if not re.search(r"\b" + re.escape(start.strftime("%d.%m.")), label.get_text()):
+            continue
+        for heading in panel.find_all(["h2", "h3"]):
+            if " ".join(heading.get_text().split()) != " ".join(title.split()):
+                continue
+            container = heading.parent
+            if container is None:
+                continue
+            if not any(
+                re.search(
+                    r"(?<!\d)" + start.strftime("%H:%M") + r"(?!\d)", t.get_text()
+                )
+                for t in container.select(".time-wrap .time")
+            ):
+                continue
+            phrase = "BILETY NA POKAZ ZOSTAŁY WYPRZEDANE"
+            if any(
+                phrase in t.get_text(" ", strip=True).upper()
+                for t in container.find_all("strong")
+            ):
+                return {
+                    "reason": "Cinema explicitly reports this screening sold out",
+                    "sold_out_confirmed": True,
+                    "provider_message": phrase,
+                    "source_url": "https://kinoamondo.pl/repertuar/",
+                    "phase": "cinema_repertoire",
+                }
+    return None

@@ -1,10 +1,71 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-05. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-07. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+October 7 reliability implementation: Multikino stays one request in flight
+across all five venues, with a two-second post-request gap instead of five;
+other providers keep five seconds. Rate-limit/block cooldowns remain unchanged.
+Regression exercises a 27-job simultaneous burst within the 120-second start
+window with one-second responses and conservative dispatch overhead. Slow
+provider responses can still exhaust capacity; review actual next busy burst.
+
+Amondo root cause verified: repertoire booking links now use /repertoire/?...
+while the legacy parser only recognized /repertoire?.... Server-only parser
+accepts both, matches day and month, and retains explicitly sold-out screenings
+without inventing booking links or counts. October7 19:30 Nie chcemy innej ziemi
+is explicitly sold out on the cinema page. Missing booking API entries get an
+extra bounded cinema-page verification of exact title/date/time; confirmed
+sold-out evidence is distinct from unexplained listing absence.
+
+All seat providers now persist safe transport category and exception-class chain;
+exception messages, request tokens and raw auth URLs are excluded. Screening
+failure/recovery alerts include the identity-validated booking URL from stored
+schedule data, stripping unrelated query parameters. Historical failures are
+retained; new diagnostics cannot retroactively establish old transport causes.
+Deployment verification and test results follow below.
+
+### October 7 — planned film details and synopsis enrichment
+
+Follow explicit film-detail links supplied by cinema repertoires. Start with
+Muranów and Iluzjon: extract original title, production year, director, runtime,
+clearly associated poster and a short plot description. Store source URL and
+retrieval time. Prefer verified cinema metadata, with verified TMDB fallback.
+Use year/director and optionally cast to corroborate identity; descriptions are
+supporting evidence, not an automatic identity key. Never choose a film solely
+because it is the newest title match.
+
+Keep film identity/poster/synopsis separate from screening-specific event labels,
+language, time and booking link. A programme-labelled Róża preview should share
+the ordinary Róża film's poster when identity is corroborated. Cache film-detail
+pages once per film, outside the seat-worker deadline path. Strip event publicity
+and reviews from plot text; show a short preview with attribution/source link.
+No AI-generated summaries initially. This is planned, not implemented/deployed.
+
+### October 7 — operational investigation (approximately 12:45–12:50 CEST)
+
+Worker heartbeat fresh; external heartbeat acknowledged HTTP200 and evaluator
+successful. Four current incidents: Kinoteka Lalka at13:30 and18:30 today,
+Odyseja tomorrow12:30 (network errors, including bounded retry), and Amondo
+Nie chcemy innej ziemi today19:30 (exact listing absent). Latest regular refresh
+retained Amondo's prior known screening after an unconfirmed empty response;
+this makes the refresh partial and drives the stale healthy-refresh warning.
+Empty Ujazdowski scopes without prior rows are informational. These two refresh
+warnings are related, not proof that all cinema fetching stopped.
+
+Single read-only Kinoteka occupancy request returned HTTP200 in0.26s; other
+recent Kinoteka failures recovered automatically. Stored network errors currently
+lack exception-class detail, so DNS/TLS/connect/reset root cause is unproven.
+Follow-up: preserve bounded safe transport classification in diagnostics.
+
+All20 missed windows in the rolling report are Multikino screenings starting
+today10:00: seven T-5, six T0 and seven T+5 checks. Investigate chain queue burst
+capacity separately from provider network failures; do not erase missing snapshots
+or declare them recovered merely because a later window succeeds. No runtime
+configuration or collector code changed during this investigation.
 
 October 7 poster review adjustment authorized by owner: unique exact translated
 or original-title TMDB match now accepted without year; multiple exact matches

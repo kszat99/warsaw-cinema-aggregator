@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from bs4 import BeautifulSoup
 
-from .seat_providers import transport_outcome
+from .seat_providers import transport_details, transport_outcome
 
 ORIGIN = "https://wisla.novekino.pl"
 ATLANTIC_ORIGIN = "https://atlantic.novekino.pl"
@@ -334,9 +334,11 @@ def probe(
             result["cooldown_ms"] = max(
                 900000, int(retry) * 1000 if retry.isdigit() else 0
             )
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as error:
+        result.setdefault("diagnostics", {}).update(transport_details(error))
         result["outcome"] = "timeout"
     except httpx.HTTPError as exc:
+        result.setdefault("diagnostics", {}).update(transport_details(exc))
         result["outcome"] = transport_outcome(exc)
     except (ValueError, KeyError, TypeError) as exc:
         result["outcome"] = "data_validation_error"

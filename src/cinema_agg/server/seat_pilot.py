@@ -36,10 +36,11 @@ from .seat_providers import (
     CITY_CINEMAS,
     DISPATCH_GROUPS,
     MULTIKINO_CINEMAS,
-    PROVIDER_SPACING_MS,
     PROVIDERS,
     RETRY_BUDGET_MS,
     RETRY_DELAY_MS,
+    provider_spacing_ms,
+    transport_details,
     transport_outcome,
 )
 from .seat_providers import OFFSETS as PROVIDER_OFFSETS
@@ -463,7 +464,12 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
     if job.get("provider") == "amondo":
         if job.get("cinema_id") != "amondo" or job["provider_cinema"] != "1772":
             raise ValueError("Invalid Amondo cinema")
-        return amondo_probe(client, str(job["cinema_event"]), job["starts_at_ms"])
+        return amondo_probe(
+            client,
+            str(job["cinema_event"]),
+            job["starts_at_ms"],
+            title=str(job["title"]),
+        )
 
     if job.get("provider") in {"msi_wisla", "msi_atlantic", "msi_kultura"}:
         venue = {
@@ -552,9 +558,11 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
             unavailable=unavailable,
             capacity=available + unavailable,
         )
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as error:
+        result["diagnostics"] = transport_details(error)
         result["outcome"] = "timeout"
     except httpx.HTTPError as error:
+        result["diagnostics"] = transport_details(error)
         result["outcome"] = transport_outcome(error)
     except (ValueError, AttributeError, TypeError):
         result["outcome"] = "invalid_data"
@@ -726,7 +734,9 @@ def finish(
                 "until": now
                 + max(
                     result["cooldown_ms"],
-                    PROVIDER_SPACING_MS if job.get("dispatch_group") else 0,
+                    provider_spacing_ms(str(job["provider"]))
+                    if job.get("dispatch_group")
+                    else 0,
                 ),
                 "providers": DISPATCH_GROUPS[str(job["dispatch_group"])]
                 if job.get("dispatch_group")

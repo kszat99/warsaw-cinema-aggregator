@@ -374,6 +374,24 @@ downgrade schemas destructively. The installed Git revision belongs in
 
 ## Schedule warnings and elapsed screenings (September 30 correction)
 
+October 7 update: Multikino remains serial across the chain, with a two-second
+gap after completion; other chains retain five seconds. Block/429 cooldowns take
+precedence. The 120-second near-start window is unchanged; slower upstream
+responses can still cause misses. Observe busy bursts rather than assuming
+unlimited capacity.
+
+Amondo server schedules accept the trailing slash in repertoire booking links.
+Explicitly sold-out cinema listings remain schedule rows even without a booking
+button; their `provider_sold_out` tag does not supply numeric occupancy. When an
+exact booking API event is absent, the checker may verify the fixed cinema
+repertoire URL and require matching date, title and time before reporting the
+cinema's explicit sold-out text. Unexplained absence remains uncertain.
+
+Failure and recovery messages include identity-validated stored booking links,
+with unrelated query parameters removed. Network failures retain a bounded
+transport category and exception-class chain, never raw exception messages.
+Older observations without that evidence cannot be retrospectively diagnosed.
+
 A refresh updates screening times; the seat worker is a separate process. A partial
 refresh accepts successful cinema/date updates and retains previous data for rejected
 ones. The seven-hour warning measures time since a fully accepted refresh, so a partial

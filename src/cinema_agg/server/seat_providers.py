@@ -1,6 +1,9 @@
 """Explicit pilot scope; no automatic enablement of other venues."""
 
+import socket
 import ssl
+
+import httpx
 
 CITY_CINEMAS = {
     "1074": "Cinema City Arkadia",
@@ -110,3 +113,38 @@ DISPATCH_GROUPS = {
     "multikino": ("multikino",),
 }
 PROVIDER_SPACING_MS = 5000
+
+
+def transport_details(error: BaseException) -> dict[str, object]:
+    """Only fixed labels and exception types; never exception text or request URLs."""
+    chain: list[str] = []
+    category = "connection_error"
+    current: BaseException | None = error
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen and len(chain) < 6:
+        seen.add(id(current))
+        chain.append(type(current).__name__)
+        if isinstance(current, ssl.SSLError):
+            category = "tls_verification_error"
+        elif isinstance(current, socket.gaierror):
+            category = "dns_error"
+        current = current.__cause__ or current.__context__
+    if category == "connection_error":
+        for cls, label in [
+            (httpx.ConnectTimeout, "connect_timeout"),
+            (httpx.ReadTimeout, "read_timeout"),
+            (httpx.WriteTimeout, "write_timeout"),
+            (httpx.PoolTimeout, "pool_timeout"),
+            (httpx.ReadError, "read_error"),
+            (httpx.RemoteProtocolError, "remote_protocol_error"),
+        ]:
+            if isinstance(error, cls):
+                category = label
+                break
+    return {"transport_error": category, "exception_chain": chain}
+
+
+def provider_spacing_ms(provider: str) -> int:
+    # Keep a single shared chain request in flight. Multikino's largest observed
+    # burst cannot fit 120s with a five-second post-request idle gap.
+    return 2000 if provider == "multikino" else PROVIDER_SPACING_MS

@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 
 from .collector import WARSAW, make_fetch
-from .seat_providers import transport_outcome
+from .seat_providers import transport_details, transport_outcome
 
 ORIGIN = "https://tickets.cinema-city.pl"
 
@@ -169,10 +169,18 @@ def probe(client: httpx.Client, booking: str) -> dict[str, Any]:
             if status in {403, 429} and retry.isdigit()
             else 0,
         }
-    except httpx.TimeoutException:
-        return {"outcome": "timeout", "step": step}
+    except httpx.TimeoutException as error:
+        return {
+            "outcome": "timeout",
+            "step": step,
+            "diagnostics": transport_details(error),
+        }
     except httpx.HTTPError as error:
-        return {"outcome": transport_outcome(error), "step": step}
+        return {
+            "outcome": transport_outcome(error),
+            "step": step,
+            "diagnostics": transport_details(error),
+        }
     except (ValueError, KeyError, TypeError, AttributeError):
         return {"outcome": "invalid_data", "step": step}
 

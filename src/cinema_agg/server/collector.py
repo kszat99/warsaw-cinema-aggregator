@@ -94,6 +94,10 @@ def make_fetch(client: httpx.AsyncClient) -> Fetch:
     )
 
     async def fetch(cinema_id: str, target: date) -> list[LegacyScreening]:
+        if cinema_id == "amondo":
+            from .amondo_schedule import fetch_screenings
+
+            return await fetch_screenings(client, target)
         if cinema_id == "57":
             from .helios_probe import fetch_screenings
 

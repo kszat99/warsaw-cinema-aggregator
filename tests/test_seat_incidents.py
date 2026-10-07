@@ -22,6 +22,21 @@ def test_booking_only_recovery_resolves_transport_without_fake_counts(engine, tm
     assert 'None available' not in rendered
 
 
+def test_failure_alert_includes_verified_booking_without_tracking(engine, tmp_path):
+    from cinema_agg.server.seat_incidents import incident_message
+    from test_seat_pilot import URL
+    with engine.begin() as db:
+        db.execute(text("UPDATE screenings SET booking_url=:url"),
+                   {"url": URL + "&token=private&tracking=secret"})
+    plan(engine, NOW)
+    observation(engine, NOW, 'network_error')
+    incident = report(tmp_path/'seats.sqlite3', NOW+MINUTE)['seat_incidents'][0]
+    message = incident_message(incident)
+    assert 'Booking: https://bilety.kinoteka.pl/' in message
+    assert 'screeningId=' in message and 'cinemaId=' in message
+    assert 'private' not in message and 'secret' not in message
+
+
 @pytest.mark.parametrize('cinema,provider,url,outcome', [
     ('wisla','msi_wisla','https://wisla.novekino.pl/MSI/OrderTickets.aspx?event_id=123','sales_unavailable'),
     ('atlantic','msi_atlantic','https://atlantic.novekino.pl/MSI/OrderTickets.aspx?event_id=123','sales_unavailable'),

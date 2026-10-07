@@ -10,7 +10,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from .contracts import LegacyScreening
-from .seat_providers import transport_outcome
+from .seat_providers import transport_details, transport_outcome
 
 CINEMA = "4ca060df-c4f2-4157-8905-bf46527aae58"
 API = "https://restapi.helios.pl/api/cinema/" + CINEMA
@@ -154,9 +154,11 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
             result["cooldown_ms"] = max(
                 900000, int(retry) * 1000 if retry.isdigit() else 0
             )
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as error:
+        result.setdefault("diagnostics", {}).update(transport_details(error))
         result["outcome"] = "timeout"
     except httpx.HTTPError as exc:
+        result.setdefault("diagnostics", {}).update(transport_details(exc))
         result["outcome"] = transport_outcome(exc)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         result.update(

@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .seat_providers import MULTIKINO_CINEMAS, transport_outcome
+from .seat_providers import MULTIKINO_CINEMAS, transport_details, transport_outcome
 
 ORIGIN = "https://www.multikino.pl"
 API = ORIGIN + "/api/microservice"
@@ -152,9 +152,11 @@ def probe(
             result["cooldown_ms"] = max(
                 900000, int(retry) * 1000 if retry.isdigit() else 0
             )
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as error:
+        result.setdefault("diagnostics", {}).update(transport_details(error))
         result["outcome"] = "timeout"
     except httpx.HTTPError as exc:
+        result.setdefault("diagnostics", {}).update(transport_details(exc))
         result["outcome"] = transport_outcome(exc)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         result.update(

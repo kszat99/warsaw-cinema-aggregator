@@ -3,6 +3,7 @@
 import json
 from datetime import datetime
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import Connection, text
 
@@ -117,7 +118,63 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
             text("SELECT * FROM schedule_removals")
         ).mappings()
     }
+    from .seat_pilot import job_identity
+
     for incident in result:
+        job = (
+            connection.execute(
+                text("SELECT provider_cinema,cinema_event FROM seat_jobs WHERE id=:id"),
+                {"id": incident["failed_job_ids"][-1]},
+            )
+            .mappings()
+            .one()
+        )
+        urls = connection.execute(
+            text(
+                "SELECT DISTINCT booking_url FROM screenings "
+                "WHERE cinema_id=:cinema AND starts_at_ms=:start"
+            ),
+            {"cinema": incident["cinema_id"], "start": incident["starts_at_ms"]},
+        ).scalars()
+        for url in urls:
+            if not url:
+                continue
+            try:
+                if job_identity(incident["cinema_id"], url) != (
+                    job["provider_cinema"],
+                    job["cinema_event"],
+                ):
+                    continue
+                parts = urlsplit(url)
+                allowed = {
+                    "cinemaId",
+                    "screeningId",
+                    "event_id",
+                    "typetran",
+                    "organizerId",
+                    "showId",
+                    "id",
+                    "lang",
+                    "x-cinema",
+                }
+                query = urlencode(
+                    [(k, v) for k, v in parse_qsl(parts.query) if k in allowed]
+                )
+                fragment = parts.fragment.partition("?")[0]
+                if "?" in parts.fragment:
+                    fragment += "?" + urlencode(
+                        [
+                            (k, v)
+                            for k, v in parse_qsl(parts.fragment.partition("?")[2])
+                            if k in allowed
+                        ]
+                    )
+                incident["booking_url"] = urlunsplit(
+                    (parts.scheme, parts.netloc, parts.path, query, fragment)
+                )
+                break
+            except ValueError:
+                continue
         incident["schedule_changed"] = all(
             job in removals for job in incident["failed_job_ids"]
         )
@@ -177,8 +234,8 @@ def incident_message(incident: dict[str, Any]) -> str:
         "Latest attempt: " + local_time(incident["last_failure_ms"]),
     ]
     details = json.loads(incident.get("last_diagnostics_json") or "{}")
-    if details.get("booking_url"):
-        lines.append("Booking: " + str(details["booking_url"]))
+    if incident.get("booking_url"):
+        lines.append("Booking: " + str(incident["booking_url"]))
     if incident.get("verification_outcome"):
         lines.append("Schedule verification: " + str(incident["verification_outcome"]))
     reasons = {
@@ -239,7 +296,17 @@ def incident_message(incident: dict[str, Any]) -> str:
             "Page says: ticket sales for this event are unavailable. Sold-out "
             "versus sales cutoff is not established."
         )
-    if availability:
+    if details.get("transport_error"):
+        lines.append("Transport: " + safe_label(str(details["transport_error"])))
+        lines.append(
+            "Exception types: " + ", ".join(details.get("exception_chain", []))
+        )
+    if details.get("sold_out_confirmed"):
+        lines.append(
+            "Sold out explicitly confirmed by the cinema; "
+            "exact seat counts unavailable."
+        )
+    elif availability:
         lines.append(
             "Availability observation, not proof of a collector outage "
             "or a sold-out screening."

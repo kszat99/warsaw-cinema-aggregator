@@ -139,6 +139,33 @@ def test_multikino_venues_share_pacing_and_protect_final_window(engine):
     assert job['id'] == 'prestart'
     assert claim(engine, NOW, dispatch_group='multikino') is None
     finish(engine, job, result(), NOW+100)
-    assert claim(engine, NOW+5099, dispatch_group='multikino') is None
-    job = claim(engine, NOW+5100, dispatch_group='multikino')
+    assert claim(engine, NOW+2099, dispatch_group='multikino') is None
+    job = claim(engine, NOW+2100, dispatch_group='multikino')
     assert job['id'] == 'final'
+
+
+def test_multikino_simultaneous_burst_finishes_within_deadlines(engine):
+    prepare(engine)
+    with engine.begin() as db:
+        original = dict(db.execute(text("SELECT * FROM seat_jobs LIMIT 1")).mappings().one())
+        db.execute(text("UPDATE seat_jobs SET state='superseded'"))
+        db.execute(text("INSERT INTO seat_provider_status(provider,cooldown_until_ms,activated_at_ms) VALUES ('multikino',0,:now)"), {'now': NOW})
+        for i in range(27):
+            values = {**original, 'id': f'burst-{i}', 'provider': 'multikino',
+                      'cinema_id': '0040', 'provider_cinema': '0040',
+                      'cinema_event': str(i), 'state': 'pending',
+                      'offset_minutes': -5, 'due_at_ms': NOW,
+                      'deadline_ms': NOW+120000}
+            columns = list(values)
+            db.execute(text('INSERT INTO seat_jobs ('+','.join(columns)+') VALUES ('+','.join(':'+k for k in columns)+')'), values)
+    now = NOW
+    for _ in range(27):
+        job = claim(engine, now, dispatch_group='multikino')
+        assert job is not None
+        assert claim(engine, now, dispatch_group='multikino') is None
+        assert finish(engine, job, result(), now+1000)
+        assert claim(engine, now+2999, dispatch_group='multikino') is None
+        now += 4000  # request, spacing, conservatively one dispatch tick
+    with engine.connect() as db:
+        assert db.execute(text("SELECT count(*) FROM seat_jobs WHERE provider='multikino' AND state='done'")).scalar_one() == 27
+    assert now < NOW+120000
