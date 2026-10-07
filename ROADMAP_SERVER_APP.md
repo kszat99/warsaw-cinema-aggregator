@@ -1870,3 +1870,9 @@ Powell and four cast overlaps; 1957 source year retained alongside 1960 release
 year with explicit conflict. Current upcoming-today review:50 film groups,42
 with metadata,8 unresolved,0 missing posters. This is a changing daily sample,
 not a guarantee of full catalogue coverage.
+
+Movie review filters: no metadata, missing/incomplete, incomplete only, complete,
+and source disagreements. Completeness covers director, runtime, genre, cast and
+plot excerpt; missing fields are listed on each card. Filters combine with text
+search and missing-poster selection, with a visible result counter. Local review
+only; no public site or VPS change.

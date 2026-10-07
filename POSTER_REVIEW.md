@@ -120,3 +120,9 @@ Remaining rollout steps (not yet complete): extend approved cinema-page extracti
  schedule refresh and seat worker independent. Deployment acceptance: ambiguous
  films remain unassigned, field provenance survives persistence, repeated screenings
  share a verified film ID, and metadata failures do not interrupt seat collection.
+
+Movie review filters: no metadata, missing/incomplete, incomplete only, complete,
+and source disagreements. Completeness covers director, runtime, genre, cast and
+plot excerpt; missing fields are listed on each card. Filters combine with text
+search and missing-poster selection, with a visible result counter. Local review
+only; no public site or VPS change.
