@@ -68,6 +68,14 @@ class PosterService:
         year = year_match.group(1) if year_match else None
         key = json.dumps([titles, year], ensure_ascii=False)
         cached = self.cache.get(key)
+        if isinstance(cached, dict) and not cached.get("url") and cached.get("candidate_tmdb_id"):
+            confirmed = next((c for c in cached.get("candidates", [])
+                              if c.get("id") == cached["candidate_tmdb_id"] and c.get("exact_title")), None)
+            if confirmed:
+                cached.update(url=confirmed["url"], source="tmdb",
+                              reason="Unique exact title match; year not supplied",
+                              tmdb_id=confirmed["id"], matched_title=confirmed["title"],
+                              release_date=confirmed["release_date"])
         if (isinstance(cached, dict) and time.time() - cached.get("checked_at", 0) < 7 * 86400
                 and ("candidates" in cached or cached.get("url") or not self.api_key)):
             return cached
@@ -107,12 +115,10 @@ class PosterService:
                 }
             decision["candidates"] = sorted(candidates.values(), key=lambda c:
                                             (c["exact_title"], c["release_date"]), reverse=True)[:5]
-            if match and year:
+            if match:
                 poster = match["poster_path"]
                 if re.fullmatch(r"/[A-Za-z0-9_.-]+", poster):
                     decision.update(url=f"https://image.tmdb.org/t/p/w342{poster}", source="tmdb", reason="Unique exact title match" + (" and supplied year" if year else "; production year unverified"), tmdb_id=match["id"], matched_title=match.get("title"), release_date=match.get("release_date"))
-            elif match:
-                decision.update(reason="Exact title candidate found, but no production year to verify identity", candidate_tmdb_id=match["id"])
         except (httpx.HTTPError, ValueError, TypeError):
             return {**decision, "reason": "TMDB lookup failed; retry on next run"}
         self.cache[key] = decision
@@ -124,8 +130,27 @@ def film_title(title):
     title = html.unescape(title)
     title = re.sub(r"\(\s*(?:19\d{2}|20\d{2}|Kultura|Rejs|Mała Sala|Duża Sala|Sala [A-D])\s*\)", "", title, flags=re.I)
     title = re.sub(r"\s*\|\s*(?:Młode Horyzonty|DKF|Kino Seniora).*$", "", title, flags=re.I)
-    title = re.sub(r"(?:\s*[-–]\s*)?(?:ukraiński dubbing|dubbing|napisy|lektor|IMAX|3D|2D)\s*$", "", title, flags=re.I)
+    title = re.sub(r"(?:\s*[-–]\s*)?(?:ukraiński dubbing|dubbing|napisy|lektor|IMAX|3D|2D|UA)\s*$", "", title, flags=re.I)
     return title.strip()
+
+
+# Reviewed aliases for this repertoire, not general transliteration/fuzzy matching.
+FILM_ALIASES = {
+    ("57", "veriti"): ("Verity. Coraz większy mrok", "2026"),
+    ("57", "resident evil oselia zla"): ("Resident Evil", None),
+    ("amondo", "człowiek słon"): ("The Elephant Man", "1980"),
+    ("amondo", "do utraty tchu"): ("Breathless", "1960"),
+}
+
+
+def film_identity(screening):
+    title = film_title(screening.title_raw)
+    year_match = re.search(r"\((19\d{2}|20\d{2})\)", screening.title_raw)
+    year = year_match.group(1) if year_match else None
+    alias = FILM_ALIASES.get((screening.cinema_id, title_key(title)))
+    if alias and (not year or not alias[1] or year == alias[1]):
+        return alias
+    return title, year
 
 
 async def enrich_posters(screenings, service, overrides=None):
@@ -134,9 +159,8 @@ async def enrich_posters(screenings, service, overrides=None):
     grouped = {}
     years_by_title = {}
     for screening in screenings:
-        title = title_key(film_title(screening.title_raw))
-        match = re.search(r"\((19\d{2}|20\d{2})\)", screening.title_raw)
-        year = match.group(1) if match else None
+        display_title, year = film_identity(screening)
+        title = title_key(display_title)
         years_by_title.setdefault(title, set())
         if year:
             years_by_title[title].add(year)
@@ -165,20 +189,17 @@ async def enrich_posters(screenings, service, overrides=None):
             url = corrections[0] if corrections else alternatives[0]["url"]
             decision = {"url": url, "source": "override" if corrections else "cinema", "reason": "Reviewed correction shared across matching screenings" if corrections else "Cinema-provided image shared across matching screenings; visual verification recommended"}
         else:
-            lookup_title = next(
-                (s.title_raw for s in members if year and f"({year})" in s.title_raw),
-                members[0].title_raw,
-            )
+            lookup_title = film_identity(members[0])[0] + (f" ({year})" if year else "")
             decision = await service.resolve(lookup_title)
         for screening in members:
             screening.poster_url = decision["url"]
         names = sorted({s.cinema_name for s in members})
-        links = list({(s.cinema_name, s.booking_url): {"cinema": s.cinema_name, "url": s.booking_url} for s in members if s.booking_url}.values())
-        review.append({"film_key": json.dumps([title, year]), "title": film_title(members[0].title_raw), "year": year, "cinema": ", ".join(names), "cinema_id": members[0].cinema_id, "cinemas": names, "screening_count": len(members), "booking_url": members[0].booking_url, "booking_links": links, "alternatives": alternatives, "identity_note": "Exact cleaned title; verify identity visually" if not year else "Exact cleaned title and supplied year", **decision})
+        links = list({(s.cinema_name, s.booking_url): {"cinema": s.cinema_name, "url": s.booking_url, "starts_at": s.starts_at.isoformat(), "title_raw": s.title_raw} for s in members if s.booking_url}.values())
+        review.append({"film_key": json.dumps([title, year]), "title": film_identity(members[0])[0], "year": year, "cinema": ", ".join(names), "cinema_id": members[0].cinema_id, "cinemas": names, "screening_count": len(members), "booking_url": members[0].booking_url, "booking_links": links, "alternatives": alternatives, "identity_note": "Exact cleaned title; verify identity visually" if not year else "Exact cleaned title and supplied year", **decision})
     return review
 
 
-def write_review(rows, directory):
+def write_review(rows, directory, scope_note=None):
     directory.mkdir(parents=True, exist_ok=True)
     directory.joinpath("posters.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     cards = []
@@ -203,7 +224,12 @@ def write_review(rows, directory):
                 suggestions = '<h3>Potential candidates — not selected</h3><p>Exact titles first, newest first within each category.</p>' + suggestions
             else:
                 suggestions = '<p>No candidate images returned.</p>'
+        links = ''.join(f'<li><a href="{esc(link["url"])}" rel="noreferrer">{esc(link["cinema"])} · {esc(link.get("starts_at", ""))} · {esc(link.get("title_raw", ""))}</a></li>' for link in row.get('booking_links', []) if safe_image(link['url']))
+        if links:
+            booking = '<details><summary>Booking links for included screenings</summary><ul>' + links + '</ul></details>'
         cards.append(f'<article data-missing="{str(not bool(row["url"])).lower()}">{image}<h2>{esc(row["title"])}</h2><p>{esc(row["cinema"])}</p><p>{esc(row["source"])}: {esc(row["reason"])}</p>{booking}{details}{suggestions}</article>')
-    page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Poster review</title><style>body{font:16px system-ui;background:#eee;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:16px}img,.missing{width:100%;height:300px;object-fit:contain}h2{font-size:20px}</style><h1>Poster review</h1><p>One card per film group. Posters are shared across matching screenings; conflicting supplied years stay separate. Cinema images are preferred; TMDB fallback requires a supplied production year. Images load from their source when you open this file.</p><input id="filter" placeholder="Search title or cinema" aria-label="Search review" style="padding:12px;margin-bottom:20px;width:80%"><label style="display:block;margin-bottom:20px"><input type="checkbox" id="missing-only"> Only entries without a confident poster</label><main>' + ''.join(cards) + '</main><script>const search=document.getElementById("filter"),missing=document.getElementById("missing-only");function applyFilters(){const q=search.value.toLocaleLowerCase();document.querySelectorAll("article").forEach(card=>card.hidden=!(card.textContent.toLocaleLowerCase().includes(q)&&(!missing.checked||card.dataset.missing==="true")));}search.addEventListener("input",applyFilters);missing.addEventListener("change",applyFilters);</script>'
+    page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Poster review</title><style>body{font:16px system-ui;background:#eee;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:16px}img,.missing{width:100%;height:300px;object-fit:contain}h2{font-size:20px}</style><h1>Poster review</h1><p>One card per film group. Posters are shared across matching screenings; conflicting supplied years stay separate. Cinema images are preferred; Unique exact-title TMDB matches are accepted; ambiguous results remain suggestions. Images load from their source when you open this file.</p><input id="filter" placeholder="Search title or cinema" aria-label="Search review" style="padding:12px;margin-bottom:20px;width:80%"><label style="display:block;margin-bottom:20px"><input type="checkbox" id="missing-only"> Only entries without a confident poster</label><main>' + ''.join(cards) + '</main><script>const search=document.getElementById("filter"),missing=document.getElementById("missing-only");function applyFilters(){const q=search.value.toLocaleLowerCase();document.querySelectorAll("article").forEach(card=>card.hidden=!(card.textContent.toLocaleLowerCase().includes(q)&&(!missing.checked||card.dataset.missing==="true")));}search.addEventListener("input",applyFilters);missing.addEventListener("change",applyFilters);</script>'
     page += '<footer><p>Candidate metadata and images: <a href="https://www.themoviedb.org/">TMDB</a>. This review uses the TMDB API but is not endorsed or certified by TMDB.</p></footer>'
+    if scope_note:
+        page = page.replace('<h1>Poster review</h1>', '<h1>Poster review</h1><p>' + html.escape(scope_note) + '</p>')
     directory.joinpath("index.html").write_text(page, encoding="utf-8")

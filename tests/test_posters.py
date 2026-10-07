@@ -9,22 +9,20 @@ from cinema_agg.models import Screening
 from cinema_agg.posters import PosterService, choose_match, enrich_posters, write_review
 
 
-def test_tmdb_yearless_title_is_not_published_and_known_year_is_accepted(tmp_path):
+def test_unique_exact_title_is_accepted_with_or_without_year(tmp_path):
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"results": [{"id": 1, "title": "Kura", "poster_path": "/a.jpg", "release_date": "2026-01-01"}]}))
     client = httpx.AsyncClient(transport=transport)
 
     async def check():
         with patch("cinema_agg.posters.httpx.AsyncClient", return_value=client):
             result = await PosterService("dummy", tmp_path / "one.json").resolve("Kura")
-        assert result["url"] is None
-        assert result["candidate_tmdb_id"] == 1
+        assert result["url"] == "https://image.tmdb.org/t/p/w342/a.jpg"
+        assert result["tmdb_id"] == 1
         assert result['candidates'][0]['release_date'] == '2026-01-01'
         assert result['candidates'][0]['tmdb_url'] == 'https://www.themoviedb.org/movie/1'
         write_review([{'title': 'Kura', 'cinema': 'one', 'cinema_id': 'one', **result}], tmp_path/'review')
         page = (tmp_path/'review'/'index.html').read_text(encoding='utf-8')
-        assert 'Potential candidates — not selected' in page
-        assert 'https://www.themoviedb.org/movie/1' in page
-        assert 'data-missing="true"' in page
+        assert 'data-missing="false"' in page
         second = httpx.AsyncClient(transport=transport)
         with patch("cinema_agg.posters.httpx.AsyncClient", return_value=second):
             result = await PosterService("dummy", tmp_path / "two.json").resolve("Kura (2026)")
@@ -75,3 +73,10 @@ def test_language_and_hall_labels_share_but_conflicting_years_do_not(tmp_path):
     assert rows[0].poster_url != rows[1].poster_url
     assert rows[2].poster_url is None
     assert rows[3].poster_url == rows[4].poster_url
+
+
+def test_reviewed_ukrainian_alias_shares_provider_poster(tmp_path):
+    rows = [Screening(cinema_id='57', cinema_name='Helios', title_raw='Veriti - UA', title_norm='veriti', starts_at=datetime(2026, 10, 7, 20)), Screening(cinema_id='1074', cinema_name='City', title_raw='Verity. Coraz większy mrok', title_norm='verity', starts_at=datetime(2026, 10, 7, 21), poster_url='https://cinema.example/verity.jpg')]
+    groups = asyncio.run(enrich_posters(rows, PosterService('', tmp_path/'cache.json')))
+    assert len(groups) == 1
+    assert rows[0].poster_url == rows[1].poster_url

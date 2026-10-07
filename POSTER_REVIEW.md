@@ -10,9 +10,10 @@ years. Images from all participating venues remain visible as alternatives.
 Prefer an image supplied by the most distinct venues, with stable URL ordering for
 ties; this is source corroboration, not image-content verification.
 
-TMDB fallback requires a unique exact title match and a production year supplied
-in the raw title. Ambiguous or yearless matches get a placeholder. We never assume
-the screening year is the production year. Runtime/director matching and stable
+TMDB fallback accepts a unique exact title match even without a supplied year,
+following owner review on October 7. Supplied years still constrain results;
+ambiguous matches get a placeholder, never an automatic newest/first choice.
+We never assume the screening year is the production year. Runtime/director matching and stable
 provider film identities remain future work. Cinema images still need visual
 review: an adapter can select an unrelated page image.
 
@@ -27,6 +28,12 @@ From the repository, using raw adapter/server data BEFORE old TMDB enrichment:
 ```powershell
 uv run python scripts/review_posters.py outputs/poster-review/source-screenings.json
 ```
+
+For today's future starts only, use `--today-upcoming`. It uses Europe/Warsaw
+and a fresh server export is needed to reflect current schedule changes. Each card
+lists the included booking links/times; the review is a generated snapshot, not a
+live calendar. Verified repertoire aliases currently cover Helios Veriti/Resident
+Evil Ukrainian labels, Amondo The Elephant Man (1980) and Breathless (1960).
 
 Open `outputs/poster-review/index.html` in your browser. Each film group
 has a card with participating cinemas, decision reason, booking link, and an

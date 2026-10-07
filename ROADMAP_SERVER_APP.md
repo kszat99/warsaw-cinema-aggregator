@@ -6,6 +6,20 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+October 7 poster review adjustment authorized by owner: unique exact translated
+or original-title TMDB match now accepted without year; multiple exact matches
+still require review. Existing unique candidates are promoted without new lookup.
+Specific repertoire aliases: Helios Veriti UA -> Verity. Coraz większy mrok (2026),
+Resident Evil: Oselia Zla UA -> Resident Evil (no guessed year); Amondo Człowiek
+słoń -> The Elephant Man (1980), Do utraty tchu -> Breathless (1960). Known years
+stay separate; no universal newest-result rule. CLI --today-upcoming filters in
+Europe/Warsaw, shows generation timestamp and each included booking link/time.
+Fresh read-only VPS export used: 57 film groups, 485 future screenings October 7,
+three missing groups (Love Lies Bleeding, Róża program-labelled preview, Orlando).
+Six focused poster tests and Ruff passed. Local review only; no VPS/public-site
+deployment. Stable provider-film identities and runtime/director corroboration
+remain follow-up work; exact titles without years are owner-approved heuristics.
+
 Poster candidate review October 6: missing film groups now show up to five TMDB
 candidate images, title/original title, release year, brief description and TMDB
 ID/link. Exact-title candidates first, newest first within each category; no
