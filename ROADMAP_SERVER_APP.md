@@ -1950,3 +1950,18 @@ film identity from ordinary film enrichment coverage.
 Detailed partial/missing lists in coverage-summary.md, machine-readable evidence
 in coverage-summary.json and optional full gallery index.html. Local evaluation
 only: no live fetch, schedule, seat-worker or notification configuration changed.
+
+### 2026-10-07 — Accepted metadata scope and future display
+
+Accepted fields: posters, original title, director, runtime, genres and top-billed
+actors. Descriptions/plot excerpts are retired entirely from extraction, storage
+on new writes and review display; this supersedes earlier optional-description
+plans. Production year and source provenance remain identity safeguards.
+
+The current provider-first workflow and 14-day coverage baseline are accepted.
+Enrichment is saved locally; it is not yet deployed to the VPS or public website.
+Next integration: persist stable film identities and source evidence on the server,
+run cached enrichment separately from time-sensitive seat collection, expose the
+accepted fields through the database-backed API, and display them in the redesigned
+mobile-friendly film cards/details. Preserve source-specific runtime/cut warnings,
+missing values and disagreements rather than inventing metadata.

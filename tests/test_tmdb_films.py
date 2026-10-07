@@ -161,9 +161,7 @@ def test_source_runtime_and_year_are_preserved_with_per_field_provenance(tmp_pat
     assert metadata["runtime_minutes"] == 200
     assert metadata["runtime_scope"] == "cinema_film_page"
     assert metadata["field_sources"]["runtime_minutes"] == source["source_url"]
-    assert metadata["field_sources"]["synopsis_excerpt"].startswith(
-        "https://www.themoviedb.org/"
-    )
+    assert "synopsis_excerpt" not in metadata["field_sources"]
 
 
 def test_verified_year_conflict_fills_poster_and_reuses_evidence(tmp_path):

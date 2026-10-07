@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .film_store import without_descriptions
+
 from .normalize import clean_title_search_candidates
 
 
@@ -53,7 +55,7 @@ class PosterService:
         self.api_key = api_key
         self.cache_path = cache_path
         try:
-            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            data = without_descriptions(json.loads(cache_path.read_text(encoding="utf-8")))
             self.cache = data.get("entries", {}) if data.get("version") == 2 else {}
         except (OSError, ValueError, AttributeError):
             self.cache = {}
@@ -118,7 +120,6 @@ class PosterService:
                     "exact_title": exact,
                     "url": f"https://image.tmdb.org/t/p/w342{poster}",
                     "tmdb_url": f"https://www.themoviedb.org/movie/{identity}",
-                    "overview": (result.get("overview", "") or "")[:500],
                 }
             decision["candidates"] = sorted(candidates.values(), key=lambda c:
                                             (c["exact_title"], c["release_date"]), reverse=True)[:5]
@@ -223,6 +224,7 @@ async def enrich_posters(screenings, service, overrides=None, film_details=None)
 
 
 def write_review(rows, directory, scope_note=None):
+    rows = without_descriptions(rows)
     directory.mkdir(parents=True, exist_ok=True)
     directory.joinpath("posters.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     cards = []
@@ -242,7 +244,7 @@ def write_review(rows, directory, scope_note=None):
         if not row['url']:
             for candidate in row.get('candidates', []):
                 match_label = 'Exact title; identity unverified' if candidate['exact_title'] else 'Approximate search result; identity unverified'
-                suggestions += f'<section><h3>{esc(candidate["title"])} ({esc(candidate["release_date"][:4] or "year unknown")})</h3><p>{esc(candidate["original_title"])} — {match_label}</p><img loading="lazy" referrerpolicy="no-referrer" src="{esc(candidate["url"])}"><p>{esc(candidate["overview"])}</p><a href="{esc(candidate["tmdb_url"])}" rel="noreferrer">View on TMDB · ID {candidate["id"]}</a></section>'
+                suggestions += f'<section><h3>{esc(candidate["title"])} ({esc(candidate["release_date"][:4] or "year unknown")})</h3><p>{esc(candidate["original_title"])} — {match_label}</p><img loading="lazy" referrerpolicy="no-referrer" src="{esc(candidate["url"])}"><a href="{esc(candidate["tmdb_url"])}" rel="noreferrer">View on TMDB · ID {candidate["id"]}</a></section>'
             if suggestions:
                 suggestions = '<h3>Potential candidates — not selected</h3><p>Exact titles first, newest first within each category.</p>' + suggestions
             else:
@@ -267,14 +269,9 @@ def write_review(rows, directory, scope_note=None):
             enrichment += '<p><strong>Missing metadata:</strong> ' + esc(', '.join(absent)) + '</p>'
         if metadata.get('runtime_scope') == 'base_film' and any('wersja rozszerzona' in b.get('title_raw', '').casefold() for b in row.get('booking_links', [])):
             enrichment += '<p>Extended edition: metadata describes the underlying film. Extended-cut runtime is not verified.</p>'
-        if metadata.get('synopsis_excerpt'):
-            excerpt = metadata['synopsis_excerpt']
-            if not excerpt.endswith(('.', '!', '?', '…')):
-                excerpt += '…'
-            enrichment += '<p><strong>Plot — short source excerpt</strong><br>' + esc(excerpt) + '</p>'
         for source in row.get('metadata_sources', []):
             if safe_image(source.get('source_url')):
-                enrichment += f'<p><a rel="noreferrer" href="{esc(source["source_url"])}">Film details / full description · {esc(source["cinema_id"])}</a></p>'
+                enrichment += f'<p><a rel="noreferrer" href="{esc(source["source_url"])}">Film details · {esc(source["cinema_id"])}</a></p>'
         cards.append(f'<article data-missing="{str(not bool(row["url"])).lower()}" data-metadata="{metadata_state}" data-conflict="{str(bool(metadata.get("conflicts"))).lower()}">{image}<h2>{esc(row["title"])}</h2><p>{esc(row["cinema"])}</p><p>{esc(row["source"])}: {esc(row["reason"])}</p>{enrichment}{booking}{details}{suggestions}</article>')
     page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Poster review</title><style>body{font:16px system-ui;background:#eee;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}article{background:white;padding:16px}img,.missing{width:100%;height:300px;object-fit:contain}h2{font-size:20px}</style><h1>Poster review</h1><p>One card per film group. Posters are shared across matching screenings; conflicting supplied years stay separate. Cinema images are preferred; Unique exact-title TMDB matches are accepted; ambiguous results remain suggestions. Images load from their source when you open this file.</p><input id="filter" placeholder="Search title or cinema" aria-label="Search review" style="padding:12px;margin-bottom:20px;width:80%"><label style="display:block;margin-bottom:20px"><input type="checkbox" id="missing-only"> Only entries without a confident poster</label><label for="metadata-filter">Movie metadata: </label><select id="metadata-filter"><option value="all">All films</option><option value="missing">No movie metadata</option><option value="gaps">Missing or incomplete metadata</option><option value="incomplete">Incomplete metadata only</option><option value="complete">Complete metadata</option><option value="conflict">Source disagreements</option></select><p id="result-count" role="status" aria-live="polite"></p><main>' + ''.join(cards) + '</main><script>const search=document.getElementById("filter"),missing=document.getElementById("missing-only"),metadataFilter=document.getElementById("metadata-filter"),counter=document.getElementById("result-count");function applyFilters(){const q=search.value.toLocaleLowerCase(),mode=metadataFilter.value,cards=[...document.querySelectorAll("article")];let visible=0;cards.forEach(card=>{const state=card.dataset.metadata;const matches=mode==="all"||(mode==="gaps"&&state!=="complete")||(mode==="conflict"&&card.dataset.conflict==="true")||state===mode;card.hidden=!(card.textContent.toLocaleLowerCase().includes(q)&&(!missing.checked||card.dataset.missing==="true")&&matches);if(!card.hidden)visible++;});counter.textContent=visible+" of "+cards.length+" films shown";}search.addEventListener("input",applyFilters);missing.addEventListener("change",applyFilters);metadataFilter.addEventListener("change",applyFilters);applyFilters();</script>'
     page += '<footer><p>Candidate metadata and images: <a href="https://www.themoviedb.org/">TMDB</a>. This review uses the TMDB API but is not endorsed or certified by TMDB.</p></footer>'

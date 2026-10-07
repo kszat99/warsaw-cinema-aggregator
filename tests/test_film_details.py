@@ -47,14 +47,12 @@ def test_explicit_film_fields_poster_and_plot_exclude_event_and_stills():
         muranow_page(), "https://kinomuranow.pl/film/rose", "muranow"
     )
     assert result["display_title"] == "Róża"
+    assert "synopsis_excerpt" not in result
     assert result["original_title"] == "Rose"
     assert result["production_year"] == 2026
     assert result["director"] == "Markus Schleinzer"
     assert result["runtime_minutes"] == 94
     assert result["poster_url"] == "https://kinomuranow.pl/rose_plakat.jpg"
-    assert result["synopsis_excerpt"].startswith("A traveller")
-    assert len(result["synopsis_excerpt"].split()) <= 24
-    assert "Press quote" not in result["synopsis_excerpt"]
 
 
 def test_iluzjon_explicit_poster_field_uses_site_base_and_production_year():
@@ -142,7 +140,7 @@ def test_correlated_preview_shares_poster_but_keeps_booking_labels(tmp_path):
     write_review(rows, tmp_path)
     page = (tmp_path / "index.html").read_text(encoding="utf-8")
     assert "Production year" in page and "Markus Schleinzer" in page
-    assert "Film details / full description" in page
+    assert "Film details" in page
 
 
 def test_transliterated_original_title_keeps_translated_title_for_matching(tmp_path):

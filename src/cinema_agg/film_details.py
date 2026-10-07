@@ -8,6 +8,8 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
+
+from .film_store import without_descriptions
 from bs4 import BeautifulSoup
 
 from .posters import film_title, safe_image, title_key
@@ -66,7 +68,6 @@ def parse_details(html, url, cinema):
                 if node
                 else ""
             )
-        body = soup.select_one(".field--name-body")
         posters = [
             i
             for i in soup.select("img.image-style-wide")
@@ -85,7 +86,6 @@ def parse_details(html, url, cinema):
             value = node.find_next_sibling("dd")
             if name and value:
                 fields[name] = clean(value.get_text(" ", strip=True))
-        body = next((p.parent for p in soup.select("p.wp-block-paragraph")), None)
         posters = soup.select(".plakat img")
     year = re.fullmatch(r"(?:18|19|20)\d{2}", fields.get("production_year", ""))
     runtime = re.fullmatch(r"(\d{1,4})\s*min\.?", fields.get("runtime_minutes", ""))
@@ -96,39 +96,6 @@ def parse_details(html, url, cinema):
         if len(posters) == 1
         else None
     )
-    paragraphs = []
-    if body:
-        for bad in body.select("script,style,form"):
-            bad.decompose()
-        paragraphs = [clean(p.get_text(" ", strip=True)) for p in body.find_all("p")]
-        # Programme introductions and press quotes are not plot descriptions.
-        marker = next(
-            (i for i, p in enumerate(paragraphs) if p.casefold() == "o filmie:"), None
-        )
-        if marker is not None:
-            paragraphs = paragraphs[marker + 1 :]
-        paragraphs = [
-            p
-            for p in paragraphs
-            if len(p) > 60
-            and not any(
-                t in p.casefold()
-                for t in (
-                    "zaprasza",
-                    "spotkania filozoficzne to",
-                    "opis dystrybucyjny",
-                    "głosy prasy",
-                    "berlinale",
-                    "nominowany do oscara",
-                    "wizualnie olśniewająca",
-                    "po raz pierwszy na kinowym ekranie",
-                    "trafi do kin",
-                )
-            )
-        ]
-    # A brief attributed source excerpt, not an invented or AI-written synopsis.
-    words = (paragraphs[0] if paragraphs else "").split()
-    excerpt = " ".join(words[:24]) + ("…" if len(words) > 24 else "")
     return {
         "display_title": display,
         "source_title": title,
@@ -140,8 +107,6 @@ def parse_details(html, url, cinema):
         else None,
         "cast": fields.get("cast") or None,
         "poster_url": image,
-        "synopsis_excerpt": excerpt or None,
-        "synopsis_kind": "attributed_source_excerpt",
         "source_url": url,
         "cinema_id": cinema,
         "checked_at": time.time(),
@@ -153,7 +118,7 @@ class FilmDetailService:
     def __init__(self, cache_path):
         self.cache_path = Path(cache_path)
         try:
-            self.cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            self.cache = without_descriptions(json.loads(self.cache_path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             self.cache = {}
         if not isinstance(self.cache, dict):

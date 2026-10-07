@@ -6,6 +6,16 @@ import sqlite3
 from pathlib import Path
 
 
+def without_descriptions(value):
+    """Remove retired plot fields, including from previously cached metadata."""
+    if isinstance(value, dict):
+        return {key: without_descriptions(item) for key, item in value.items()
+                if key not in {"synopsis_excerpt", "synopsis_kind", "overview"}}
+    if isinstance(value, list):
+        return [without_descriptions(item) for item in value]
+    return value
+
+
 class FilmStore:
     def __init__(self, path):
         self.path = Path(path)
@@ -24,7 +34,7 @@ class FilmStore:
     def sources(self):
         with closing(self.connect()) as db, db:
             return {
-                url: json.loads(payload)
+                url: without_descriptions(json.loads(payload))
                 for url, payload in db.execute("SELECT url,payload FROM movie_sources")
             }
 
@@ -33,7 +43,7 @@ class FilmStore:
         with closing(self.connect()) as db, db:
             db.executemany(
                 "INSERT INTO movie_sources VALUES (?,?) ON CONFLICT(url) DO UPDATE SET payload=excluded.payload",
-                [(m["source_url"], json.dumps(m, ensure_ascii=False)) for m in sources],
+                [(m["source_url"], json.dumps(without_descriptions(m), ensure_ascii=False)) for m in sources],
             )
             db.executemany(
                 "INSERT INTO film_records VALUES (?,?,?) ON CONFLICT(film_key) DO UPDATE SET tmdb_id=excluded.tmdb_id,payload=excluded.payload",
@@ -41,7 +51,7 @@ class FilmStore:
                     (
                         r["film_key"],
                         (r.get("film_metadata") or {}).get("tmdb_id"),
-                        json.dumps(r, ensure_ascii=False),
+                        json.dumps(without_descriptions(r), ensure_ascii=False),
                     )
                     for r in rows
                 ],

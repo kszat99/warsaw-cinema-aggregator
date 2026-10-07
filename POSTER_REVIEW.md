@@ -168,3 +168,18 @@ Kinoteka. Multikino provides Rolling Loud96min/Jeremy Garelick, SB19concert129mi
 and 100 dni: Misja Zeus110min (TMDB had runtime0). Latest changing daily sample:
 47groups,42complete,4incomplete,1without metadata (Lalka ale to horror).
 Descriptors retain source attribution; plot excerpts optional and bounded24words.
+
+### 2026-10-07 — Accepted metadata scope and future display
+
+Accepted fields: posters, original title, director, runtime, genres and top-billed
+actors. Descriptions/plot excerpts are retired entirely from extraction, storage
+on new writes and review display; this supersedes earlier optional-description
+plans. Production year and source provenance remain identity safeguards.
+
+The current provider-first workflow and 14-day coverage baseline are accepted.
+Enrichment is saved locally; it is not yet deployed to the VPS or public website.
+Next integration: persist stable film identities and source evidence on the server,
+run cached enrichment separately from time-sensitive seat collection, expose the
+accepted fields through the database-backed API, and display them in the redesigned
+mobile-friendly film cards/details. Preserve source-specific runtime/cut warnings,
+missing values and disagreements rather than inventing metadata.

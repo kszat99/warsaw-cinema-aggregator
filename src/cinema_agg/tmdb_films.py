@@ -7,6 +7,8 @@ from pathlib import Path
 
 import httpx
 
+from .film_store import without_descriptions
+
 from .posters import choose_match, film_title
 from .film_identity import verify_candidates
 
@@ -15,7 +17,7 @@ class TMDBFilmService:
     def __init__(self, cache_path):
         self.cache_path = Path(cache_path)
         try:
-            self.cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            self.cache = without_descriptions(json.loads(self.cache_path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             self.cache = {}
         if not isinstance(self.cache, dict):
@@ -161,11 +163,6 @@ class TMDBFilmService:
                                 if p.get("name")
                             )
                             or None,
-                            "synopsis_excerpt": " ".join(
-                                (movie.get("overview") or "").split()[:24]
-                            )
-                            or None,
-                            "synopsis_kind": "attributed_source_excerpt",
                             "source_url": f"https://www.themoviedb.org/movie/{identity}",
                             "cinema_id": "TMDB",
                             "checked_at": time.time(),
@@ -252,7 +249,6 @@ class TMDBFilmService:
                         "runtime_minutes",
                         "cast",
                         "genres",
-                        "synopsis_excerpt",
                     )
                     if combined.get(k) is not None
                 }

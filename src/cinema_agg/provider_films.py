@@ -27,7 +27,6 @@ FIELDS = (
     "runtime_minutes",
     "cast",
     "genres",
-    "synopsis_excerpt",
     "poster_url",
     "country",
     "provider_release_date",
@@ -132,7 +131,6 @@ def parse_provider(html, url, provider):
             "director": value("director"),
             "cast": value("cast"),
             "runtime_minutes": value("duration", "numberValue"),
-            "synopsis_excerpt": value("shortSynopsis"),
             "poster_url": value("posterImage", "src"),
             "provider_movie_id": value("filmId"),
             "genres": ", ".join(
@@ -181,13 +179,6 @@ def parse_provider(html, url, provider):
             year = re.search(r"\b((?:19|20)\d{2})\b", production)
             if year:
                 fields["production_year"] = int(year[1])
-        body = (
-            soup.select_one(".mce-content-body")
-            if provider == "kinoteka"
-            else soup.select_one('[itemprop="description"]')
-        )
-        if body:
-            fields["synopsis_excerpt"] = body.get_text(" ", strip=True)
         poster = soup.select_one(
             '.p-movie-details__hero img, .e-single-movie__poster img, img[alt$=" poster"]'
         )
@@ -206,8 +197,6 @@ def parse_provider(html, url, provider):
             datetime.strptime(release, "%d.%m.%Y").date().isoformat()
         )
     # Cinema release dates are NOT production years.
-    words = (fields.get("synopsis_excerpt") or "").split()
-    fields["synopsis_excerpt"] = " ".join(words[:24]) or None
     fields["poster_url"] = (
         safe_image(urljoin(url, fields["poster_url"]))
         if fields.get("poster_url")
@@ -222,7 +211,6 @@ def parse_provider(html, url, provider):
         "checked_at": time.time(),
         "parser_version": 1,
         "runtime_scope": "cinema_film_page",
-        "synopsis_kind": "attributed_source_excerpt",
     }
 
 
