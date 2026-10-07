@@ -1925,3 +1925,28 @@ with fresh results taking precedence. Latest full suite:365passed; focused cache
 provider and TMDB tests passed after this reuse addition. Existing server typing
 and secret scan pass. Further provider-specific readers and VPS deployment remain
 explicit follow-up work.
+
+
+### 2026-10-07 — Full stored 14-day enrichment benchmark
+
+Read-only export of latest VPS snapshot generated14:44:57CEST, datesOctober7-20
+inclusive:5623screenings,23venues. Ran provider-first enrichment on all rows in
+separate outputs/poster-review-14days; kept the today-only gallery unchanged.
+180review cards; one duplicate merged through shared movie-page/TMDB identity,
+leaving179conservative movie/event groups.110complete(61.5%),23partial(12.8%),
+46unenriched(25.7%). Completeness requires director/runtime/genre/cast; description
+optional. Full metadata covers5125screenings(91.1%); partial418; none80. At least
+partial metadata covers98.6%of screenings.11groups lack any poster.
+
+Do NOT treat179as verified unique underlying films: event labels such as
+Przedpremiera:Primetime, senior-programme prefixes and Lalka|Kinoteka dla Rodzicow
+still produce distinct unresolved groups.46misses mostly have few screenings,
+with programme labels, concert/short-film events, translated/malformed titles.
+Next matching improvement: source-backed programme-title extraction and identity
+sharing, preserving original screening labels; no blind substring stripping or
+collapsing Lalka(ale to horror) into ordinary Lalka. Separate events with no single
+film identity from ordinary film enrichment coverage.
+
+Detailed partial/missing lists in coverage-summary.md, machine-readable evidence
+in coverage-summary.json and optional full gallery index.html. Local evaluation
+only: no live fetch, schedule, seat-worker or notification configuration changed.
