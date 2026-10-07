@@ -28,6 +28,19 @@ schedule data, stripping unrelated query parameters. Historical failures are
 retained; new diagnostics cannot retroactively establish old transport causes.
 Deployment verification and test results follow below.
 
+VPS release59c0691 deployed October7 around13:00 CEST with a verified consistent
+rollback backup and all timers resumed. Full suite341 passed; Ruff, strict server
+lint, mypy44 modules and secret scan156 files passed. Live Amondo parser returned
+today's three screenings (two bookable, one explicitly sold out); exact missing
+event fallback confirmed sold-out text without numeric counts. Kinoteka alert
+rendering verified a clickable stored booking link. Eighteen Multikino attempts
+in the latest five-minute deployment check succeeded. This does not yet establish
+next peak-burst coverage. Worker fresh, external heartbeat acknowledged; Telegram
+evaluator delivered normal opening and recovery messages successfully. Its queue
+still drains at the existing bounded batch rate. Started a full46-scope refresh;
+completion and clearing its stale/partial warnings remain to be observed. No
+historical misses erased. Public GitHub Pages site unchanged; commits local only.
+
 ### October 7 — planned film details and synopsis enrichment
 
 Follow explicit film-detail links supplied by cinema repertoires. Start with
