@@ -37,7 +37,6 @@ class TMDBFilmService:
                     for k in (
                         "director",
                         "runtime_minutes",
-                        "synopsis_excerpt",
                         "cast",
                         "genres",
                     )

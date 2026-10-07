@@ -126,3 +126,9 @@ and source disagreements. Completeness covers director, runtime, genre, cast and
 plot excerpt; missing fields are listed on each card. Filters combine with text
 search and missing-poster selection, with a visible result counter. Local review
 only; no public site or VPS change.
+
+Review completeness now requires director, runtime, genre and cast only. Plot
+excerpts remain optional and are displayed when available; missing descriptions
+do not trigger incomplete status or additional enrichment on otherwise complete
+films. Live TMDB verification returned runtime=0 for 100 dni: Misja Zeus and
+Mistyczka; zero is treated as unknown, never displayed as an actual duration.

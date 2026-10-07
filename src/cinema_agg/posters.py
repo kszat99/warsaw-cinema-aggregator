@@ -250,7 +250,7 @@ def write_review(rows, directory, scope_note=None):
         metadata = row.get('film_metadata', {})
         if not metadata and row.get('metadata_reason'):
             details += '<p>Film metadata: ' + esc(row['metadata_reason']) + '</p>'
-        required = {'director': 'director', 'runtime_minutes': 'runtime', 'genres': 'genre', 'cast': 'cast', 'synopsis_excerpt': 'description'}
+        required = {'director': 'director', 'runtime_minutes': 'runtime', 'genres': 'genre', 'cast': 'cast'}
         absent = [caption for field, caption in required.items() if not metadata.get(field)]
         metadata_state = 'missing' if not any(metadata.get(field) for field in required) else ('incomplete' if absent else 'complete')
         facts = []
