@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 
 from .posters import choose_match, film_title
+from .film_identity import verify_candidates
 
 
 class TMDBFilmService:
@@ -33,7 +34,13 @@ class TMDBFilmService:
                 previous = row.get("film_metadata") or {}
                 if all(
                     previous.get(k)
-                    for k in ("director", "runtime_minutes", "synopsis_excerpt")
+                    for k in (
+                        "director",
+                        "runtime_minutes",
+                        "synopsis_excerpt",
+                        "cast",
+                        "genres",
+                    )
                 ):
                     continue
                 title = film_title(row["title"])
@@ -42,7 +49,40 @@ class TMDBFilmService:
                 decision = await posters.resolve(
                     lookup, original_title=previous.get("original_title")
                 )
+                evidence = None
                 identity = decision.get("tmdb_id")
+                if (
+                    not identity
+                    and previous.get("original_title")
+                    and previous.get("director")
+                ):
+                    evidence_key = "evidence:" + json.dumps(
+                        [
+                            title,
+                            previous.get("original_title"),
+                            previous.get("director"),
+                            previous.get("cast"),
+                            year,
+                        ],
+                        ensure_ascii=False,
+                    )
+                    saved = self.cache.get(evidence_key, {})
+                    if time.time() - saved.get("checked_at", 0) < 7 * 86400:
+                        evidence = saved.get("evidence")
+                    else:
+                        evidence = await verify_candidates(
+                            client,
+                            decision.get("candidates", []),
+                            previous,
+                            posters.api_key,
+                        )
+                        if evidence:
+                            self.cache[evidence_key] = {
+                                "checked_at": time.time(),
+                                "evidence": evidence,
+                            }
+                    if evidence:
+                        identity = evidence["tmdb_id"]
                 if type(identity) is not int or identity <= 0:
                     row["metadata_reason"] = decision.get(
                         "reason", "No unique exact match"
@@ -61,6 +101,7 @@ class TMDBFilmService:
                 metadata = self.cache.get(key)
                 if (
                     not metadata
+                    or "genres" not in metadata
                     or time.time() - metadata.get("checked_at", 0) > 7 * 86400
                 ):
                     try:
@@ -102,6 +143,13 @@ class TMDBFilmService:
                             if type(runtime) is int and 0 < runtime <= 1440
                             else None,
                             "runtime_scope": "base_film",
+                            "genres": ", ".join(
+                                g["name"]
+                                for g in movie.get("genres", [])
+                                if isinstance(g, dict)
+                                and isinstance(g.get("name"), str)
+                            )
+                            or None,
                             "director": ", ".join(
                                 p["name"]
                                 for p in movie.get("credits", {}).get("crew", [])
@@ -149,7 +197,7 @@ class TMDBFilmService:
                     "release_date": metadata.get("release_date") or "",
                     "poster_path": "/identity",
                 }
-                if not choose_match(
+                if not evidence and not choose_match(
                     [matching],
                     [title, previous.get("original_title") or title],
                     year or None,
@@ -167,6 +215,26 @@ class TMDBFilmService:
                     **metadata,
                     **{k: v for k, v in previous.items() if v is not None},
                 }
+                if evidence:
+                    combined["identity_evidence"] = evidence
+                    if evidence["year_conflict"]:
+                        combined["conflicts"] = [
+                            {
+                                "field": "year",
+                                "cinema_value": previous.get("production_year"),
+                                "tmdb_release_year": metadata.get("release_year"),
+                                "source_url": previous.get("source_url"),
+                            }
+                        ]
+                    if not row.get("url"):
+                        candidate = next(
+                            c for c in decision["candidates"] if c["id"] == identity
+                        )
+                        row.update(
+                            url=candidate["url"],
+                            source="tmdb",
+                            reason="Original title, director and cast verified automatically",
+                        )
                 combined["field_sources"] = {
                     k: (
                         previous["source_url"]
@@ -180,6 +248,7 @@ class TMDBFilmService:
                         "director",
                         "runtime_minutes",
                         "cast",
+                        "genres",
                         "synopsis_excerpt",
                     )
                     if combined.get(k) is not None

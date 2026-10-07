@@ -161,3 +161,66 @@ def test_source_runtime_and_year_are_preserved_with_per_field_provenance(tmp_pat
     assert metadata["field_sources"]["synopsis_excerpt"].startswith(
         "https://www.themoviedb.org/"
     )
+
+
+def test_verified_year_conflict_fills_poster_and_reuses_evidence(tmp_path):
+    class Candidates(Posters):
+        async def resolve(self, title, original_title=None):
+            return {
+                "candidates": [
+                    {
+                        "id": 11167,
+                        "original_title": "Peeping Tom",
+                        "url": "https://image.tmdb.org/t/p/w342/test.jpg",
+                    }
+                ]
+            }
+
+    source = {
+        "original_title": "Peeping Tom",
+        "production_year": 1957,
+        "director": "Michael Powell",
+        "cast": "Anna Massey, Karlheinz Böhm",
+        "source_url": "https://kinomuranow.pl/film/podgladacz",
+    }
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json=movie(
+                id=11167,
+                title="Podglądacz",
+                original_title="Peeping Tom",
+                release_date="1960-05-16",
+                genres=[{"name": "Thriller"}],
+                credits={
+                    "crew": [{"job": "Director", "name": "Michael Powell"}],
+                    "cast": [{"name": "Anna Massey"}, {"name": "Karlheinz Böhm"}],
+                },
+            ),
+        )
+
+    async def run():
+        for _ in range(2):
+            row = {
+                "title": "Podglądacz",
+                "year": "1957",
+                "url": None,
+                "film_metadata": source,
+            }
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+            with patch("cinema_agg.tmdb_films.httpx.AsyncClient", return_value=client):
+                await TMDBFilmService(tmp_path / "cache.json").enrich(
+                    [row], Candidates()
+                )
+            assert row["url"].endswith("test.jpg")
+            metadata = row["film_metadata"]
+            assert metadata["production_year"] == 1957
+            assert metadata["release_year"] == 1960
+            assert metadata["identity_evidence"]["year_conflict"]
+            assert metadata["genres"] == "Thriller"
+
+    asyncio.run(run())
+    assert len(calls) == 2  # candidate verification + detail fetch, then cached

@@ -98,3 +98,25 @@ Extended-edition/Infinity Vision screenings share underlying-film metadata while
 retaining raw edition labels; TMDB runtime is labelled as base-film runtime and
 must not be treated as the extended screening duration. `field_sources` records
 provenance when cinema and TMDB fields are combined.
+
+
+### 2026-10-07 — Automatic identity evidence, first implementation
+
+Implemented unattended fallback for unresolved TMDB candidates using cinema original
+ title, director and cast. A conflicting or absent year requires a matching director
+ and at least two matching actors; matching year plus original title/director also
+ qualifies. Exactly one candidate must pass. Unread competing candidates prevent
+ acceptance. At most five candidates are inspected serially with request spacing;
+ verified evidence is cached seven days with a source-evidence fingerprint.
+ Cinema production year and TMDB release year remain separate, with disagreements
+ retained explicitly. No newest-candidate fallback or guessed production year.
+ Review cards expose cast, genre and year conflicts. Ordinary unresolved metadata
+ remains a coverage gap, not an outage. This is local enrichment, not a VPS rollout.
+
+Remaining rollout steps (not yet complete): extend approved cinema-page extraction
+ beyond Muranow/Iluzjon; decouple candidate discovery from poster availability;
+ migrate durable films/field provenance and screening links; deploy an independent
+ bounded enrichment queue with backoff, health metrics and API integration. Keep
+ schedule refresh and seat worker independent. Deployment acceptance: ambiguous
+ films remain unassigned, field provenance survives persistence, repeated screenings
+ share a verified film ID, and metadata failures do not interrupt seat collection.

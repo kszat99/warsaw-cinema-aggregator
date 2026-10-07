@@ -251,9 +251,11 @@ def write_review(rows, directory, scope_note=None):
         if not metadata and row.get('metadata_reason'):
             details += '<p>Film metadata: ' + esc(row['metadata_reason']) + '</p>'
         facts = []
-        for key, caption in [('production_year', 'Production year'), ('release_year', 'Original film release year (TMDB)'), ('original_title', 'Original title'), ('director', 'Director'), ('runtime_minutes', 'Base-film runtime (minutes)' if metadata.get('runtime_scope') == 'base_film' else 'Runtime (minutes)')]:
+        for key, caption in [('production_year', 'Production year'), ('release_year', 'Original film release year (TMDB)'), ('original_title', 'Original title'), ('director', 'Director'), ('cast', 'Lead cast'), ('genres', 'Genres'), ('runtime_minutes', 'Base-film runtime (minutes)' if metadata.get('runtime_scope') == 'base_film' else 'Runtime (minutes)')]:
             if metadata.get(key):
                 facts.append(f'<dt>{caption}</dt><dd>{esc(metadata[key])}</dd>')
+        if metadata.get('conflicts'):
+            facts.append('<dt>Source disagreement</dt><dd>Cinema year differs from the verified film release year; both are retained.</dd>')
         enrichment = '<dl>' + ''.join(facts) + '</dl>' if facts else ''
         if metadata.get('runtime_scope') == 'base_film' and any('wersja rozszerzona' in b.get('title_raw', '').casefold() for b in row.get('booking_links', [])):
             enrichment += '<p>Extended edition: metadata describes the underlying film. Extended-cut runtime is not verified.</p>'
