@@ -1,0 +1,12 @@
+[Unit]
+Description=Public DNS resilience for cinema VPS
+Wants=network-online.target
+After=network-online.target systemd-resolved.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/resolvectl dns ens3 1.1.1.1 9.9.9.9
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

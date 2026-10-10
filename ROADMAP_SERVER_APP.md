@@ -2040,3 +2040,19 @@ links/36groups). Worker heartbeat<1s,99.3%coverage,no overdue checks. DB153.3MiB
 as collection continued; cloud110.6MiB,local backups1231.6MiB including protected
 rollback copies,disk free31.0GiB. Separate existing cinema incidents remain outside
 this storage repair. Final wheel/source equality verified.
+
+### October 10 — DNS resilience deployed; network interruption recovered
+
+Confirmed intermittent DNS failures affecting Kinoteka/Kultura; Kultura failed
+on configured OVH DNS while independent resolvers succeeded. Deployed a persistent
+resolved public routing drop-in plus a DNS-only boot unit using 1.1.1.1/9.9.9.9.
+No application/retry/scheduling change. A networkd override/reload attempted during
+remediation dropped IPv4 for about2.5minutes; recovered through IPv6, removed the
+override and restored the original DHCP configuration. Normal IPv4 SSH works.
+Nine network-error attempts occurred during the interruption; no missed job deadline
+within that interval. Independent external heartbeat subsequently acknowledged HTTP200.
+
+Worker heartbeat fresh; verified HTTPS and read-only production seat probes for
+Kinoteka/Kultura succeeded. Historical observations/incidents remain unchanged;
+watch subsequent scheduled checks for recovery. DNS boot unit verified; reboot
+not performed. Avoid networking reloads for DNS-only work. See docs/seat-pilot.md.

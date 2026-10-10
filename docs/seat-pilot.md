@@ -654,3 +654,50 @@ If accepted fresh data still lists the broken booking, verification fails, or gr
 expires, the alert shows provider error code and booking URL. Confirmed removal
 resolves the alert as schedule_changed without claiming a successful seat count.
 Health labels SCHEDULE CHANGED or VERIFYING SCHEDULE and retains original attempts.
+
+
+## October 10: DNS resilience and network-reload incident
+
+Repeated seat attempts recorded `dns_error` for Kinoteka and Kultura. The VPS
+used only OVH DNS 213.186.33.99. A direct Kultura lookup timed out there while
+1.1.1.1 and 9.9.9.9 returned its address; Kinoteka failures were intermittent.
+This is DNS resolution evidence, not evidence of a cinema ban.
+
+Installed `deploy/60-cinema-dns.conf` as
+`/etc/systemd/resolved.conf.d/60-cinema-dns.conf`, with two independent public
+resolvers and the `~.` public routing domain. Restarted only systemd-resolved.
+Installed and enabled `deploy/cinema-dns.service` in `/etc/systemd/system/`.
+It applies the same interface DNS at boot after network-online, without changing
+addresses/routes or reloading networking. This unit is specific to this VPS's
+`ens3` interface; inspect the interface name before using it elsewhere.
+
+The global resolved drop-in persists across reboot; the oneshot applies link DNS
+at boot. DHCP renewals may supply OVH link DNS again; the global public route
+remains configured. This is resolver redundancy, not parallel queries or a
+promise to eliminate authoritative DNS/provider failures. DNS traffic is not
+encrypted; HTTPS certificate verification remains enabled. Current alerts retain
+transport classification and retries; failed historical snapshots stay missing.
+
+**Remediation incident:** adding a networkd DNS override and calling
+`networkctl reload` at 18:49:15 CEST dropped the IPv4 DHCP lease and failed route
+configuration. IPv6 remained reachable. Removed that override, reloaded the original
+configuration and reconfigured ens3 through IPv6; IPv4 lease/default route returned
+at 18:51:43 CEST. The problematic override is absent. Do not repeat remote network
+reloads for DNS-only changes. The collector process stayed active, but requests
+during the roughly 2.5-minute interruption failed: nine network-error attempts,
+with no job deadline marked missed within that interval. These records remain.
+The independent heartbeat failed during the interruption; rerunning its service
+at 18:54:14 CEST received HTTP200/acknowledged.
+
+Verification: IPv4 SSH works, worker heartbeat below one second, both resolvers
+configured, repeated name lookups and certificate-verified HTTPS requests passed.
+Read-only production seat probes succeeded: Kinoteka Social Reckoning 15 available /
+33 unavailable /48 capacity; Kultura Lalka (Rejs) 28/32/60. These smoke results were
+not written as scheduled observations or used to resolve alerts; normal scheduled
+checks must establish recovery. Boot unit syntax verified with systemd-analyze;
+no reboot was performed. Watch the next scheduled checks for durable recovery.
+
+Rollback via existing SSH: disable `cinema-dns.service`, remove its unit and the
+resolved drop-in, run `systemctl daemon-reload` and restart only systemd-resolved.
+Restore current interface DNS with `resolvectl dns ens3 213.186.33.99`; no network
+reload is needed. This reintroduces the single-resolver weakness.
