@@ -29,6 +29,7 @@ def screenings_page(
     q: str | None = None,
     now: int | None = None,
     include_public: bool = True,
+    ordinal: int | None = None,
 ) -> ScreeningPage:
     now = now if now is not None else int(datetime.now(UTC).timestamp() * 1000)
     with engine.connect() as connection, connection.begin():
@@ -98,6 +99,9 @@ def screenings_page(
             "offset": offset,
         }
         condition = "s.snapshot_id = :snapshot_id"
+        if ordinal is not None:
+            condition += " AND s.ordinal = :ordinal"
+            params["ordinal"] = ordinal
         if cinema_id is not None:
             condition += " AND s.cinema_id = :cinema_id"
             params["cinema_id"] = cinema_id

@@ -109,3 +109,41 @@ Rollback requires stopping API/writers and using the matching old package/schema
 Migration0014 has an index-only downgrade; preserve observations collected since
 rollout instead of blindly restoring the pre-deployment database. Schedule a reviewed
 maintenance window and verify schema/backup/API readiness before resuming services.
+# Catalog, date coverage and screening details
+
+`GET /api/v1/cinemas` returns all 23 configured venues, including the three
+schedule-only cinemas. `seat_tracking_enabled` means collection is configured;
+it does not promise numeric seats for every event (Luna and some Elektronik
+events are booking-only). Sadyba is restricted to IMAX. This static endpoint
+remains usable when the database is unavailable.
+
+`GET /api/v1/dates?start_date=2026-10-11&days=14` returns counts across the full
+selected snapshot, not just a screening page. Optional `cinema_id` selects one
+configured venue; optional `snapshot_id` pins the schedule publication. Default
+start is today's Warsaw date, even with a pinned snapshot, so pass `start_date`
+to keep a historical date range fixed. Days are bounded to 1–14. Warsaw calendar
+boundaries handle daylight-saving changes.
+
+Each cinema/date has `stored_screenings`, `verification`,
+`published_fetch_outcome` and `attempted_at`:
+
+- `verified`: accepted fetch result attached to this exact publication.
+- `elapsed_retained`: elapsed day retained rather than freshly fetched.
+- `retained`: rows survived a rejected/failed scope in this publication.
+- `stored_unverified`: rows exist, but this publication lacks scope evidence.
+- `unverified`: neither rows nor successful scope evidence is established.
+
+Zero rows **do not establish an empty repertoire**. These are publication
+provenance fields, not the current service-health report. Unpublished attempts
+and later failures cannot change a pinned publication's verification. Current
+horizon fetch results live in a separate status file, not the main database;
+future dates (and rebased publications) can therefore be `stored_unverified`.
+Persisting/inheriting snapshot-scoped horizon evidence is a remaining task.
+
+`GET /api/v1/screenings/{id}` accepts the `snapshot_id:ordinal` ID from a list
+row and returns the same envelope with one screening, stored metadata and live
+stored availability. Missing rows/snapshots return 404; malformed IDs return 422.
+The ID identifies a row in one publication. `screening_key` is the stable event
+revision identifier, but is not yet a detail-route lookup key. Historical row
+lookup continues to work after another snapshot is imported; observations can
+continue to change. None of these endpoints makes cinema requests or DB writes.

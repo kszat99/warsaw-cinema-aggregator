@@ -3,15 +3,17 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date as CalendarDate
+from datetime import timedelta
 from time import perf_counter
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Path, Query, Request
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .catalog import CinemaCatalog, DateCatalog, cinema_catalog, date_catalog
 from .contracts import ScreeningPage
 from .database import SchemaUnavailable, database_engine, require_schema
 from .logging import logger
@@ -109,6 +111,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.add_middleware(RequestLogging)
 
+    @app.get("/api/v1/cinemas", response_model=CinemaCatalog)
+    def cinemas() -> CinemaCatalog:
+        return cinema_catalog()
+
     @app.get("/health/live")
     async def live() -> dict[str, str]:
         return {"status": "ok"}
@@ -158,6 +164,56 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except SnapshotNotFound:
             raise HTTPException(status_code=404, detail="Snapshot not found") from None
+        except (SQLAlchemyError, SchemaUnavailable) as exc:
+            raise unavailable(exc, request) from None
+
+    @app.get("/api/v1/dates", response_model=DateCatalog)
+    def dates(
+        request: Request,
+        snapshot_id: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
+        start_date: Annotated[CalendarDate | None, Query()] = None,
+        days: int = Query(default=14, ge=1, le=14),
+        cinema_id: str | None = Query(default=None, min_length=1, max_length=100),
+    ) -> DateCatalog:
+        if start_date is not None:
+            try:
+                start_date + timedelta(days=days)
+            except OverflowError:
+                raise HTTPException(
+                    status_code=422, detail="Date range exceeds calendar"
+                ) from None
+        if cinema_id is not None and cinema_id not in {
+            c.id for c in cinema_catalog().cinemas
+        }:
+            raise HTTPException(status_code=422, detail="Unknown configured cinema")
+        try:
+            return date_catalog(
+                engine,
+                snapshot_id=snapshot_id,
+                start_date=start_date,
+                days=days,
+                cinema_id=cinema_id,
+            )
+        except SnapshotNotFound:
+            raise HTTPException(status_code=404, detail="Snapshot not found") from None
+        except (SQLAlchemyError, SchemaUnavailable) as exc:
+            raise unavailable(exc, request) from None
+
+    @app.get("/api/v1/screenings/{screening_id}", response_model=ScreeningPage)
+    def screening_detail(
+        request: Request,
+        screening_id: Annotated[str, Path(pattern="^[a-f0-9]{64}:[0-9]{1,5}$")],
+    ) -> ScreeningPage:
+        snapshot, ordinal = screening_id.split(":")
+        try:
+            result = screenings_page(
+                engine, limit=1, offset=0, snapshot_id=snapshot, ordinal=int(ordinal)
+            )
+            if not result.screenings:
+                raise HTTPException(status_code=404, detail="Screening not found")
+            return result
+        except SnapshotNotFound:
+            raise HTTPException(status_code=404, detail="Screening not found") from None
         except (SQLAlchemyError, SchemaUnavailable) as exc:
             raise unavailable(exc, request) from None
 

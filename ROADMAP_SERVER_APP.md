@@ -6,6 +6,33 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 10 — API catalog and screening detail continuation
+
+Added GET/api/v1/cinemas (all23configured venues,20tracking-enabled),
+GET/api/v1/dates (1–14Warsaw calendar dates, full snapshot counts, cinema filter,
+snapshot pinning and conservative publication verification), and
+GET/api/v1/screenings/{snapshot_id:ordinal} (one enriched screening).
+Catalog remains available without the DB. No request triggers provider requests
+or database writes; no schema change. Date validation handles DST and calendar
+overflow; historical row detail survives new publications.
+
+Important remaining gap: horizon scope results are currently kept outside the
+main DB. The date API labels rows without exact publication evidence as
+stored_unverified rather than claiming verified coverage or an empty repertoire.
+Next: durable/inherited cinema-date publication evidence for horizon and rebases,
+then complete movie grouping across pagination, mobile UI and public HTTPS.
+See docs/public-api.md for contracts and limitations.
+
+Verified403tests, strict backend lint/types, zero source-secret findings and clean
+wheel installation. Production-copy read:3922screenings/14dates,23venues;
+date catalog0.043seconds. Deployed October10 at19:28:07CEST, schema0014 unchanged,
+maintenance5.74seconds, protected rollback backup retained. Initial readiness
+probe ran before startup and triggered safe package rollback; retry used a20second
+bounded readiness wait and passed. Live date catalog0.111seconds, detail0.013seconds;
+four concurrent date reads HTTP200 in1.19–1.29seconds. All83installedPythonassets
+match wheel; DBquick_check passed,worker heartbeat1.12seconds,no overduechecks.
+API remains loopback-only; current GitHub website unchanged.
+
 ### October 10 — stored film metadata and availability API
 
 Implemented additive fields on GET/api/v1/screenings: stored film metadata/posters,
