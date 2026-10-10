@@ -22,8 +22,15 @@ quick_check and foreign keys passed. Real-data HTTP reads returned187Kinoteka ro
 with159film links and47count observations; tomorrow's200-row page had200film links.
 Sample read durations0.09–0.33seconds on the VPS copy, not a load/SLA guarantee.
 Full suite388passed, changed-backend strict lint/types, source-secret scan and clean
-wheel migration/import smoke passed. Loopback-only API unit prepared; deployment
-verification follows. See docs/public-api.md.
+wheel migration/import smoke passed. Loopback-only API deployed October10 at
+19:16:50 CEST, releasefc96b28/schema0014; consistent rollback backup retained.
+Maintenance4.51seconds, historical table counts unchanged. Live readiness/data HTTP200;
+200-row tomorrow page contains200film links/192count observations,0.80seconds.
+Four concurrent50-row reads HTTP200,1.30–1.79seconds under CPU caps. Worker heartbeat
+0.05seconds,no overdue jobs; six subsequent observations succeeded. All82installed
+Python/migration files match the reviewed wheel. Fresh local backup read through
+actual API succeeded; external heartbeat acknowledged HTTP200. No public port exposed.
+See docs/public-api.md.
 
 Next website contract work: complete cinema/date/horizon/coverage catalog and
 screening detail lookup; keep movie groups complete across flat pages. Then mobile

@@ -90,3 +90,22 @@ ssh -i "$env:USERPROFILE/.ssh/cinema_codex_deploy_ed25519" -L 8000:127.0.0.1:800
 While that connection is open, the browser can request
 `http://127.0.0.1:8000/api/v1/screenings?date=2026-10-11&limit=200`.
 Change the date as needed. No browser preview is opened automatically by this work.
+
+
+### October10 deployment evidence
+
+Releasefc96b28, schema0014, loopback unit enabled. Consistent pre-migration backup:
+`/var/lib/cinema-pilot/backups/backup-pre-public-api-20261010T171650.sqlite3`.
+Rollback wheel: `/home/ubuntu/api-read-model-release/rollback-20261010T171650/`.
+Maintenance4.51seconds; counts unchanged across migration. All82installed Python/
+migration assets match the reviewed wheel. Live readiness/data reads returned200;
+four concurrent50-row requests succeeded in1.30–1.79seconds. Worker heartbeat0.05s,
+no overdue jobs, six subsequent successful observations. New managed local backup
+was read successfully through the actual API; independent heartbeat acknowledged200.
+Full suite388passed, strict changed-backend lint/types and source-secret scan passed.
+No public API listener, frontend change, provider request or collection-policy change.
+
+Rollback requires stopping API/writers and using the matching old package/schema.
+Migration0014 has an index-only downgrade; preserve observations collected since
+rollout instead of blindly restoring the pre-deployment database. Schedule a reviewed
+maintenance window and verify schema/backup/API readiness before resuming services.
