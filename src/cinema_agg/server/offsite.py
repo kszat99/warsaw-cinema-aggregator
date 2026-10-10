@@ -19,10 +19,18 @@ import httpx
 from .database import database_engine, require_schema
 from .offsite_b2 import B2
 
-MAX_DATABASE = 128 * 1024**2
+MAX_DATABASE = 512 * 1024**2
 WARN_STORAGE = 1024**3
 STOP_STORAGE = 2 * 1024**3
 TAG = "cinema-pilot-v1"
+
+
+class DatabaseBudgetExceeded(ValueError):
+    """The snapshot exceeds the reviewed per-database size budget."""
+
+
+class RemoteStorageBudgetExceeded(ValueError):
+    """Cloud storage lacks headroom for upload and repository maintenance."""
 
 
 def now_ms() -> int:
@@ -42,7 +50,8 @@ def validate(path: Path) -> dict[str, int]:
             raise ValueError("Backup foreign-key failure")
         counts = {
             table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-            for table in ("imports", "screenings", "seat_jobs", "seat_observations")
+            for table in ("imports", "screenings", "seat_jobs", "seat_observations",
+                          "films", "film_sources", "screening_films", "film_payloads")
         }
     engine = database_engine(path, readonly=True)
     try:
@@ -55,14 +64,14 @@ def validate(path: Path) -> dict[str, int]:
 
 def snapshot(source: Path, target: Path) -> dict[str, int]:
     if source.stat().st_size > MAX_DATABASE:
-        raise ValueError("Database size requires budget review")
+        raise DatabaseBudgetExceeded("Database size requires budget review")
     with closing(
         sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
     ) as src:
         with closing(sqlite3.connect(target)) as dst:
             src.backup(dst)
     if target.stat().st_size > MAX_DATABASE:
-        raise ValueError("Snapshot size requires budget review")
+        raise DatabaseBudgetExceeded("Snapshot size requires budget review")
     return validate(target)
 
 
@@ -120,8 +129,10 @@ def backup_and_verify(
     state["phase"] = "storage_budget"
     stored = remote.stored_bytes()
     state["stored_bytes"] = stored
-    if stored + MAX_DATABASE * 2 >= STOP_STORAGE:
-        raise ValueError("Offsite storage budget requires review")
+    # Keep the cloud budget independent of the per-file ceiling. Reserve a
+    # conservative uncompressed upload plus temporary prune/repack headroom.
+    if stored >= STOP_STORAGE or stored + source.stat().st_size * 2 + 64 * 1024**2 >= STOP_STORAGE:
+        raise RemoteStorageBudgetExceeded("Offsite storage budget requires review")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     stage = folder / "cinema.sqlite3"
     restored = folder / "restored.sqlite3"

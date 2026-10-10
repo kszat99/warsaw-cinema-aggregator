@@ -69,14 +69,15 @@ Full replacement-server recovery and external outage exercises remain separate w
 
 ## Cost bounds
 
-Snapshot size is capped at 128 MiB pending review. Bucket storage, including hidden
-versions, warns at 1 GiB. Uploads stop if current storage plus a conservative 256 MiB
-reserve reaches 2 GiB. These are application guardrails, not a provider billing cap:
+Snapshot size is capped at512MiB after the October10 size review. Database size
+warns at256MiB before that ceiling is reached. Bucket storage, including hidden
+versions, warns at1GiB. Uploads stop if current storage plus twice the actual
+database size and64MiB of maintenance reserve reaches2GiB. These are application guardrails, not a provider billing cap:
 other buckets, concurrent uploads, requests and download traffic are not capped here.
 
 B2's checked allowance is 10 GB free storage; downloads have a separate allowance.
 Daily verification downloads data, so free storage does not guarantee zero total cost.
-Current backups are tiny (~0.20 MiB stored for the first run). Review usage as history
+The first run stored~0.20MiB; current measured usage is recorded below. Review usage as history
 grows and configure provider billing alerts if a payment method is added.
 
 Sources: [B2 pricing](https://www.backblaze.com/cloud-storage/pricing),
@@ -103,3 +104,32 @@ Snapshot `269d385394f554d4f0fc9af4d0f6fdebfc7a21863eaf75c60bad2113cd4282a6`.
 Offline tests cover failed/corrupt restores preventing pruning, scope/privacy checks,
 hidden-version accounting, lifecycle conflicts, budget stops and failure/recovery alerts.
 The first unattended timer run is still pending; inspect its result the next day.
+
+## October 10 — storage incident and repair
+
+Offsite backups failed October8-10 because the DB exceeded the original128MiB
+application ceiling, not because the VPS or B2 storage was full. First recovery
+uploaded and verified the292MiB DB; bucket usage was84MiB after retention.
+
+Migration0013_shared_film_payloads stores identical immutable metadata once,
+referenced by screening snapshot/ordinal links. Dry-run evidence verified all
+historical counts and metadata values unchanged. Production compaction reduced
+292.4MiB to152.4MiB; no screenings, seat observations or historical values were
+purged. Future enrichment writes the shared format. The cloud stop remains2GiB;
+new explicit DatabaseBudgetExceeded/RemoteStorageBudgetExceeded error types
+identify the violated budget. Upload headroom uses actual size, not the ceiling.
+
+A256MiB DB early-warning alert provides lead time before the512MiB snapshot limit.
+Local and cloud retention continue7daily/4weekly; manual migration rollback copies
+remain protected and may temporarily increase local backup storage. Historical
+schedule snapshots/observations still grow; archival/retention policy is follow-up
+work, not an implemented purge. No automatic live VACUUM is enabled: compaction
+was performed during a bounded maintenance window with writers stopped.
+
+Production verification at12:09:59CEST: compacted159764480-byte DB uploaded,
+downloaded and verified;70677screening metadata links,420sharedpayloads and57996
+seat observations included. Cloud stored115995740bytes (~111MiB), safely below
+warning/stop budgets. The new managed local backup also passed full integrity and
+foreign-key checks. No provider checks were paused beyond the16.7-second backed-up
+maintenance window. Deleted only the disposable preflight DB after validation;
+rollback packages/databases and historical data remain retained.

@@ -43,7 +43,7 @@ def test_bounded_selection_promotion_and_provider_runtime_isolation(dataset):
     own = {"one|Film A": {"runtime_minutes": 110, "source_url": "https://example.com/film"}}
     worker.publish(engine, snapshot, selected, [group()], now, own)
     with engine.begin() as db:
-        first = db.execute(text("SELECT film_id,payload FROM screening_films ORDER BY ordinal")).all()
+        first = db.execute(text("SELECT f.film_id,p.payload FROM screening_films f JOIN film_payloads p ON p.id=f.payload_id ORDER BY f.ordinal")).all()
     assert json.loads(first[0][1])["metadata"]["runtime_minutes"] == 110
     assert "runtime_minutes" not in json.loads(first[1][1])["metadata"]
     assert "synopsis_excerpt" not in first[0][1]

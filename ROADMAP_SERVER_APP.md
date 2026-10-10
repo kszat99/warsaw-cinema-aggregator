@@ -1,10 +1,30 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-07. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-10. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+### October 10 — backup recovery and metadata storage reduction
+
+Offsite protection restored after the128MiB application ceiling caused October8-10
+failures. New512MiB ceiling,256MiB DB early warning, actual-size upload headroom;
+cloud1GiB warning/2GiB stop unchanged. Cloud upload/download, checksum, full DB
+integrity/foreign keys and restic repository checks verified on both the original
+and compacted database. No historical screenings or seat observations purged.
+
+Migration0013_shared_film_payloads stores canonical immutable JSON once and uses
+payload_id links. Production reduced292.4MiB to152.4MiB (~48%);70677links shared
+420payloads. A frozen production-copy comparison verified every historical count
+and metadata value unchanged. Producer uses the shared format; migration and
+VACUUM ran with writers stopped for16.7seconds. Rollback DB/package retained.
+
+Continue monitoring growth. Historical schedule snapshot retention/archive remains
+planned, not enabled; compaction fixes duplication, not all future growth. Next
+feature milestone remains stored film metadata/availability API, then mobile UI.
+See docs/offsite-backups.md and docs/film-enrichment.md for updated structures.
+
 
 ### October 7 — resume: production enrichment is running
 
@@ -2004,3 +2024,19 @@ Maintenance lasted11seconds; rollback package and consistent pre-migration DB
 retained. See docs/film-enrichment.md.
 Next after live verification: database-backed API film metadata/availability, then
 mobile-friendly frontend. Additional matching refinements are not a release gate.
+
+### October 10 — storage repair verification
+
+Final full suite373passed; server typing/lint/secret scan passed. Reviewed snapshot ceiling
+512MiB is independent of the retained2GiB cloud stop. Explicit budget error types
+replace generic ValueError alerts. A256MiB warning explains database versus disk
+capacity separately. Newly verified compacted cloud backup stores about111MiB
+including retained history. Local rollback copies deliberately remain protected;
+local totals can temporarily rise despite smaller new managed backups.
+
+Post-deployment verification: offsite statusOK, recovery alert resolved and delivered
+without delivery error. New shared-format enrichment run completed (45screening
+links/36groups). Worker heartbeat<1s,99.3%coverage,no overdue checks. DB153.3MiB
+as collection continued; cloud110.6MiB,local backups1231.6MiB including protected
+rollback copies,disk free31.0GiB. Separate existing cinema incidents remain outside
+this storage repair. Final wheel/source equality verified.

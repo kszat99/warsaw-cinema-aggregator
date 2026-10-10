@@ -299,6 +299,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         issues.append("offsite_backup_attention")
     if disk.free < max(1024**3, disk.total * 0.15):
         issues.append("disk_space_low")
+    if storage["database_bytes"] >= 256 * 1024**2:
+        issues.append("database_size_warning")
     if storage["backup_bytes"] > 2 * 1024**3:
         issues.append("backup_storage_budget")
     if heartbeat and (
@@ -644,6 +646,7 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
+    "database_size_warning": "Database reached the 256MiB early-warning threshold. Offsite snapshots remain allowed up to512MiB; review growth before reaching that limit. This is not a disk-full warning.",
     "film_enrichment_attention": "Movie enrichment failed, stuck or stale. Seat collection is separate; inspect sudo journalctl -u cinema-film-enrichment -n 30 --no-pager.",
     "horizon_refresh_attention": "Future-date refresh needs attention. Today/tomorrow "
     "refresh and seat collection are separate. Inspect horizon details below and "

@@ -74,3 +74,14 @@ foreign-key checks. Installed Python sources match the final deployment wheel.
 A direct live sqlite CLI check encountered transient locking with its default zero
 busy timeout; validation was completed on the consistent managed backup rather
 than holding a lengthy validation read transaction against live seat collection.
+
+## October 10 — shared immutable metadata versions
+
+Migration0013_shared_film_payloads replaces screening_films.payload with
+screening_films.payload_id referencing film_payloads(id,payload). Join those tables
+to read a historical publication. SHA256 identifies canonical JSON content;
+identical values share storage, different versions remain preserved. Producer
+publication uses the same canonical encoding and writes short batches as before.
+The migration preserves film IDs, snapshot/ordinal links and enrichment timestamps.
+No retention purge or provider fetching occurs during conversion. Existing backups
+include the payload table, and cloud restore verification checks its row count.

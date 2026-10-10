@@ -49,6 +49,9 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
                 f"Error: {safe_label(offsite.get('error_type', 'none'))}",
             ]
         )
+    if issue == "database_size_warning":
+        storage = data.get("storage", {})
+        lines.extend([f"Database: {storage.get('database_bytes', 0) / 1024**2:.1f} MiB | warning: 256 MiB | snapshot limit: 512 MiB", f"Disk free: {storage.get('disk_free_bytes', 0) / 1024**3:.1f} GiB", "Action: inspect metadata/schedule growth and retention; backups have not been disabled by this warning."])
     if issue == "film_enrichment_attention":
         f = data.get("film_enrichment", {})
         lines.extend([f"State: {f.get('status')} | age: {f.get('age_minutes')} minutes", f"Error: {f.get('error_type') or 'no completion within expected interval'}", "Movie metadata only; this warning does not mean seat collection failed."])

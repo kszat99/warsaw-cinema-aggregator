@@ -70,6 +70,40 @@ def test_storage_stop_prevents_upload(tmp_path):
     assert not worker.calls
 
 
+def test_cloud_headroom_uses_actual_size_not_file_ceiling(tmp_path):
+    source = tmp_path / "live.sqlite3"
+    migrate(source)
+    worker = Restic()
+    state = {}
+    # A small DB still fits, although reserving twice the new 512MiB ceiling
+    # would incorrectly reject this repository.
+    backup_and_verify(source, tmp_path / "stage", Remote(1200 * 1024**2), worker, state)
+    assert state["outcome"] == "success"
+
+
+def test_snapshot_budget_failure_has_explicit_safe_error_type(tmp_path):
+    from cinema_agg.server.offsite import snapshot, DatabaseBudgetExceeded, MAX_DATABASE
+
+    source = tmp_path / "oversized.sqlite3"
+    with source.open("wb") as handle:
+        handle.truncate(MAX_DATABASE + 1)
+    with pytest.raises(DatabaseBudgetExceeded):
+        snapshot(source, tmp_path / "stage.sqlite3")
+    assert not (tmp_path / "stage.sqlite3").exists()
+
+
+def test_database_size_alert_explains_file_budget_and_disk_separately():
+    from cinema_agg.server.alerts import format_alert_message
+
+    message = format_alert_message("database_size_warning", {
+        "storage": {"database_bytes": 300 * 1024**2, "disk_free_bytes": 31 * 1024**3}
+    })
+    assert "300.0 MiB" in message
+    assert "512 MiB" in message
+    assert "31.0 GiB" in message
+    assert "not a disk-full warning" in message
+
+
 def test_offsite_health_failure_stale_and_recovery(tmp_path):
     db = tmp_path / "live.sqlite3"
     assert health(db, 1000)["status"] == "not_configured"

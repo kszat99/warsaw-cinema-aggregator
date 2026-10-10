@@ -1,6 +1,7 @@
 """Paced metadata collection; cinema traffic never holds a production DB transaction."""
 
 import argparse
+import hashlib
 import asyncio
 import json
 import os
@@ -119,18 +120,27 @@ def publish(engine: Engine, snapshot: str, selected: list[dict[str, Any]],
                 "metadata": specific, "identity_status": "tmdb_verified" if tmdb_id else "provisional",
                 "metadata_reason": group.get("metadata_reason"),
                 "source_urls": [s["source_url"] for s in group.get("metadata_sources", [])],
-            }, ensure_ascii=False)
+            }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         references = group["screening_ordinals"]
         for offset in range(0, len(references), 50):
+            payloads: dict[str, str] = {}
+            links = []
+            for i in references[offset:offset + 50]:
+                payload = link_payload(i)
+                payload_id = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+                payloads[payload_id] = payload
+                links.append({"snapshot": snapshot, "ordinal": selected[i]["ordinal"],
+                              "film": identity, "now": now, "payload_id": payload_id})
             with engine.begin() as db:
                 db.execute(text(
-                    "INSERT INTO screening_films VALUES (:snapshot,:ordinal,:film,:now,:payload) "
+                    "INSERT INTO film_payloads VALUES (:id,:payload) ON CONFLICT(id) DO NOTHING"
+                ), [{"id": key, "payload": value} for key, value in payloads.items()])
+                db.execute(text(
+                    "INSERT INTO screening_films VALUES (:snapshot,:ordinal,:film,:now,:payload_id) "
                     "ON CONFLICT(snapshot_id,ordinal) DO UPDATE SET film_id=excluded.film_id, "
-                    "enriched_at_ms=excluded.enriched_at_ms,payload=excluded.payload"
-                ), [{"snapshot": snapshot, "ordinal": selected[i]["ordinal"],
-                     "film": identity, "now": now, "payload": link_payload(i)}
-                    for i in references[offset:offset + 50]])
-            linked += len(references[offset:offset + 50])
+                    "enriched_at_ms=excluded.enriched_at_ms,payload_id=excluded.payload_id"
+                ), links)
+            linked += len(links)
     return linked
 
 
