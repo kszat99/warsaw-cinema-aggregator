@@ -1,11 +1,13 @@
 """Legacy input validation and bounded public response contracts."""
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+
+from .public_contracts import AvailabilityView, FilmView
 
 
 def utc_milliseconds(value: datetime, source_timezone: str) -> int:
@@ -90,6 +92,12 @@ class LegacySnapshot(BaseModel):
 
 class ScreeningView(LegacyScreening):
     id: str
+    screening_key: str | None = None
+    temporal_status: Literal["upcoming", "started"] = "upcoming"
+    schedule_status: Literal["listed", "removed", "unknown"] = "listed"
+    booking_link_kind: Literal["direct", "repertoire", "details", "unknown"] = "unknown"
+    film: FilmView | None = None
+    availability: AvailabilityView | None = None
 
 
 class SnapshotView(BaseModel):
@@ -101,6 +109,8 @@ class SnapshotView(BaseModel):
 
 
 class ScreeningPage(BaseModel):
+    as_of: datetime
+    timezone: str = "Europe/Warsaw"
     collection: dict[str, object] | None = None
     snapshot: SnapshotView | None
     total: int

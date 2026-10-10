@@ -1,6 +1,13 @@
 # Website data and display specification
 
-Updated: 2026-10-05. Design specification, not implemented API functionality.
+Updated: 2026-10-10. Design baseline with implementation progress below.
+
+October10: stored film metadata and typed availability projections are implemented
+on GET/api/v1/screenings, with exact start-revision keys, Warsaw date/multi-cinema/title
+filters and bounded flat pagination. See docs/public-api.md for the actual contract.
+Catalog/date/horizon/scope-coverage endpoints, detail lookup and the new frontend
+remain pending. The original review tables below record gaps as found October5;
+subsequent rollout notes and docs/public-api.md take precedence for implementation status.
 Companion to [the roadmap](ROADMAP_SERVER_APP.md), sections 10 and phases 6–7.
 
 ## Purpose and boundaries

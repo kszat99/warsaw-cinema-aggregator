@@ -135,10 +135,10 @@ async def collect(
     started = False
     phase = "initialization"
     try:
-        baseline = screenings_page(reader, limit=50000, offset=0)
+        baseline = screenings_page(reader, limit=50000, offset=0, include_public=False)
         base_id = baseline.snapshot.id if baseline.snapshot else None
         rows = [
-            LegacyScreening.model_validate(row.model_dump(exclude={"id"}))
+            LegacyScreening.model_validate(row.model_dump(include=set(LegacyScreening.model_fields)))
             for row in baseline.screenings
         ]
         with engine.begin() as connection:

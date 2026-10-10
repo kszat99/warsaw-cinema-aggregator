@@ -13,24 +13,20 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy import Engine, bindparam, text
 from sqlalchemy.exc import OperationalError
 
-from .amondo_probe import booking_identity as amondo_identity
 from .amondo_probe import probe as amondo_probe
-from .cinema_city_probe import presentation_id
+from .booking_identity import booking_identity as booking_identity
+from .booking_identity import job_identity as job_identity
 from .cinema_city_probe import probe as city_probe
 from .database import database_engine, require_schema
-from .elektronik_probe import booking_identity as elektronik_identity
 from .elektronik_probe import probe as elektronik_probe
 from .helios_probe import CINEMA as HELIOS_CINEMA
-from .helios_probe import booking_identity as helios_identity
 from .helios_probe import probe as helios_probe
-from .multikino_probe import booking_identity as multikino_identity
 from .multikino_probe import probe as multikino_probe
 from .seat_providers import (
     CITY_CINEMAS,
@@ -45,7 +41,7 @@ from .seat_providers import (
 )
 from .seat_providers import OFFSETS as PROVIDER_OFFSETS
 from .settings import Settings
-from .wisla_probe import ATLANTIC_ORIGIN, KULTURA_ORIGIN, ORIGIN, event_identity
+from .wisla_probe import ATLANTIC_ORIGIN, KULTURA_ORIGIN, ORIGIN
 from .wisla_probe import probe as wisla_probe
 
 MINUTE = 60000
@@ -70,38 +66,6 @@ def latest_snapshot_id(engine: Engine) -> str | None:
         connection.close()
 
 
-def booking_identity(url: str) -> tuple[str, str]:
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.netloc != "bilety.kinoteka.pl":
-        raise ValueError("Unapproved booking origin")
-    query = parts.query or parts.fragment.partition("?")[2]
-    values = parse_qs(query)
-    if len(values.get("cinemaId", [])) != 1 or len(values.get("screeningId", [])) != 1:
-        raise ValueError("Missing or ambiguous provider identity")
-    return str(UUID(values["cinemaId"][0])), str(UUID(values["screeningId"][0]))
-
-
-def job_identity(cinema_id: str, url: str) -> tuple[str, str]:
-    if cinema_id in {"wisla", "atlantic", "kultura"}:
-        return cinema_id, event_identity(
-            url,
-            {"wisla": ORIGIN, "atlantic": ATLANTIC_ORIGIN, "kultura": KULTURA_ORIGIN}[
-                cinema_id
-            ],
-        )
-    if cinema_id in CITY_CINEMAS:
-        return cinema_id, presentation_id(url)
-    if cinema_id in MULTIKINO_CINEMAS:
-        return multikino_identity(url)
-    if cinema_id == "57":
-        return helios_identity(url)
-    if cinema_id in {"elektronik", "luna"}:
-        return elektronik_identity(url, cinema_id)
-    if cinema_id == "amondo":
-        return amondo_identity(url)
-    if cinema_id == "kinoteka":
-        return booking_identity(url)
-    raise ValueError("Cinema not enabled")
 
 
 def plan(

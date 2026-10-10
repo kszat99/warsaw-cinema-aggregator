@@ -78,11 +78,11 @@ def publish_horizon(
     first, last = today + timedelta(days=2), today + timedelta(days=13)
     reader = database_engine(path, readonly=True)
     try:
-        baseline = screenings_page(reader, limit=50000, offset=0)
+        baseline = screenings_page(reader, limit=50000, offset=0, include_public=False)
     finally:
         reader.dispose()
     rows = [
-        LegacyScreening.model_validate(r.model_dump(exclude={"id"}))
+        LegacyScreening.model_validate(r.model_dump(include=set(LegacyScreening.model_fields)))
         for r in baseline.screenings
     ]
     grouped: dict[tuple[str, date], list[LegacyScreening]] = {}
@@ -248,9 +248,11 @@ def main() -> None:
                 save_status(path, state)
                 reader = database_engine(stage, readonly=True)
                 try:
-                    page = screenings_page(reader, limit=50000, offset=0)
+                    page = screenings_page(
+                        reader, limit=50000, offset=0, include_public=False
+                    )
                     fresh = [
-                        LegacyScreening.model_validate(r.model_dump(exclude={"id"}))
+                        LegacyScreening.model_validate(r.model_dump(include=set(LegacyScreening.model_fields)))
                         for r in page.screenings
                     ]
                 finally:

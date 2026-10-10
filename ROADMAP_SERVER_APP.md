@@ -6,6 +6,29 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 10 — stored film metadata and availability API
+
+Implemented additive fields on GET/api/v1/screenings: stored film metadata/posters,
+exact provider/event/start screening keys, observation/attempt separation, numeric
+and booking-only availability, freshness/next planned windows and temporal/link
+states. Added Warsaw-date, multiple-cinema and literal Unicode title/original-title
+filters. Snapshot pinning and bounded flat pagination remain; no upstream calls or
+DB writes in request handlers. Internal refresh/horizon reads skip public projections
+and serialize only legacy schedule fields, preserving collector behavior.
+
+Migration0014 adds an exact-revision lookup index. Verification copy retained all
+159800screening rows,76551jobs,61442observations,74560metadata links and456payloads;
+quick_check and foreign keys passed. Real-data HTTP reads returned187Kinoteka rows
+with159film links and47count observations; tomorrow's200-row page had200film links.
+Sample read durations0.09–0.33seconds on the VPS copy, not a load/SLA guarantee.
+Full suite388passed, changed-backend strict lint/types, source-secret scan and clean
+wheel migration/import smoke passed. Loopback-only API unit prepared; deployment
+verification follows. See docs/public-api.md.
+
+Next website contract work: complete cinema/date/horizon/coverage catalog and
+screening detail lookup; keep movie groups complete across flat pages. Then mobile
+frontend integration and public HTTPS/repeatable release. Public GitHub site unchanged.
+
 ### October 10 — backup recovery and metadata storage reduction
 
 Offsite protection restored after the128MiB application ceiling caused October8-10

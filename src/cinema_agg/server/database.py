@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
-SCHEMA_REVISION = "0013_shared_film_payloads"
+SCHEMA_REVISION = "0014_public_availability"
 BUSY_TIMEOUT_MS = 5000
 
 

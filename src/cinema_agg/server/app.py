@@ -2,7 +2,9 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import date as CalendarDate
 from time import perf_counter
+from typing import Annotated
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -139,6 +141,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         offset: int = Query(default=0, ge=0, le=50000),
         cinema_id: str | None = Query(default=None, min_length=1, max_length=100),
         snapshot_id: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
+        date: Annotated[CalendarDate | None, Query()] = None,
+        cinema_ids: Annotated[list[str] | None, Query(max_length=23)] = None,
+        q: str | None = Query(default=None, min_length=1, max_length=200),
     ) -> ScreeningPage:
         try:
             return screenings_page(
@@ -147,6 +152,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 offset=offset,
                 cinema_id=cinema_id,
                 snapshot_id=snapshot_id,
+                target_date=date,
+                cinema_ids=cinema_ids,
+                q=q,
             )
         except SnapshotNotFound:
             raise HTTPException(status_code=404, detail="Snapshot not found") from None
