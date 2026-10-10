@@ -211,6 +211,7 @@ def availability(
         j
         for j in jobs
         if j["purpose"] == "scheduled"
+        and supported
         and j["state"]
         not in {
             "superseded",
@@ -218,6 +219,7 @@ def availability(
             "stale_source",
             "cutoff_skipped",
             "schedule_removed",
+            "external_ticketing",
         }
     ]
     pending = sorted(
@@ -261,9 +263,9 @@ def availability(
     elif valid and active and not pending:
         reason = "collection_finished"
     capability: Any = "unknown" if supported else "unsupported"
-    if valid and valid.kind == "booking_only":
+    if supported and valid and valid.kind == "booking_only":
         capability = "booking_only"
-    elif counts:
+    elif supported and counts:
         capability = "seat_counts"
     status: Any = "unknown"
     if valid:
@@ -318,6 +320,7 @@ def availability_batch(
     jobs: dict[int, list[dict[str, Any]]] = {}
     observations: dict[int, list[dict[str, Any]]] = {}
     removed: set[int] = set()
+    excluded: set[int] = set()
     if values:
         cte = (
             "WITH requested(slot,catalog,provider,cinema,event,start) AS (VALUES "
@@ -327,6 +330,18 @@ def availability_batch(
             "ON j.provider=r.provider AND j.cinema_id=r.catalog "
             "AND j.provider_cinema=r.cinema AND j.cinema_event=r.event "
             "AND j.starts_at_ms=r.start) "
+        )
+        excluded = set(
+            connection.execute(
+                text(
+                    cte
+                    + "SELECT r.slot FROM requested r JOIN seat_tracking_exclusions x "
+                    "ON x.cinema_id=r.catalog AND x.provider_cinema=r.cinema "
+                    "AND x.cinema_event=r.event AND x.starts_at_ms=r.start "
+                    "WHERE x.verified_at_ms<=:now"
+                ),
+                params,
+            ).scalars()
         )
         for j in connection.execute(
             text(
@@ -403,7 +418,7 @@ def availability_batch(
                 jobs.get(r["ordinal"], []),
                 observations.get(r["ordinal"], []),
                 now,
-                r["cinema_id"] in PROVIDERS,
+                r["cinema_id"] in PROVIDERS and r["ordinal"] not in excluded,
             ),
         )
         for r in rows

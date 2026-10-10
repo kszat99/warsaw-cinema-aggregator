@@ -70,6 +70,22 @@ def row_for(dataset, cinema="kinoteka", **kwargs):
     return next(r for r in page(dataset, **kwargs).screenings if r.cinema_id == cinema)
 
 
+def test_external_ticketing_exclusion_is_exact_and_preserves_history(dataset):
+    add_job(dataset, observations=[("invalid_data", NOW - 1000, None, {})])
+    venue, event = job_identity("kinoteka", KINOTEKA)
+    with sqlite3.connect(dataset[0]) as db:
+        db.execute("INSERT INTO seat_tracking_exclusions (cinema_id,provider_cinema,cinema_event,starts_at_ms,reason,verified_at_ms) VALUES (?,?,?,?,?,?)",
+                   ("kinoteka", venue, event, START + 60000, "external_ticketing", NOW - 2000))
+    assert row_for(dataset).availability.capability != "unsupported"
+    with sqlite3.connect(dataset[0]) as db:
+        db.execute("UPDATE seat_tracking_exclusions SET starts_at_ms=?", (START,))
+    result = row_for(dataset).availability
+    assert result.capability == "unsupported"
+    assert result.collection_state == "unsupported"
+    assert result.next_check_at is None
+    assert result.latest_attempt.outcome == "invalid_data"
+
+
 def test_counts_survive_failed_and_running_updates_without_private_diagnostics(dataset):
     add_job(dataset, offset=-15, observations=[("success", START - 900000, (0, 60, 60), {})])
     add_job(dataset, observations=[("network_error", START - 290000, None,

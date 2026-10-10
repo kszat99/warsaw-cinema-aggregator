@@ -4,6 +4,7 @@ import importlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 import httpx
@@ -25,6 +26,8 @@ from .seat_providers import cinema_name
 from .settings import Settings
 
 RETRY_MS = 15 * 60_000
+MAX_DELIVERIES = 4
+DELIVERY_START_BUDGET_SECONDS = 30  # Leave headroom within the60s oneshot limit.
 
 
 def format_alert_message(issue: str, data: dict[str, Any]) -> str:
@@ -51,10 +54,26 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
         )
     if issue == "database_size_warning":
         storage = data.get("storage", {})
-        lines.extend([f"Database: {storage.get('database_bytes', 0) / 1024**2:.1f} MiB | warning: 256 MiB | snapshot limit: 512 MiB", f"Disk free: {storage.get('disk_free_bytes', 0) / 1024**3:.1f} GiB", "Action: inspect metadata/schedule growth and retention; backups have not been disabled by this warning."])
+        lines.extend(
+            [
+                f"Database: {storage.get('database_bytes', 0) / 1024**2:.1f} MiB "
+                "| warning: 256 MiB | snapshot limit: 512 MiB",
+                f"Disk free: {storage.get('disk_free_bytes', 0) / 1024**3:.1f} GiB",
+                "Action: inspect metadata/schedule growth and retention; "
+                "backups have not been disabled by this warning.",
+            ]
+        )
     if issue == "film_enrichment_attention":
         f = data.get("film_enrichment", {})
-        lines.extend([f"State: {f.get('status')} | age: {f.get('age_minutes')} minutes", f"Error: {f.get('error_type') or 'no completion within expected interval'}", "Movie metadata only; this warning does not mean seat collection failed."])
+        lines.extend(
+            [
+                f"State: {f.get('status')} | age: {f.get('age_minutes')} minutes",
+                "Error: "
+                + str(f.get("error_type") or "no completion within expected interval"),
+                "Movie metadata only; this warning does not mean "
+                "seat collection failed.",
+            ]
+        )
     evidence = data.get("evidence", {})
     rows = (
         evidence.get("failed_attempts", [])
@@ -149,6 +168,7 @@ def send_telegram(message: str, settings: Settings) -> tuple[bool, str | None]:
 
 
 def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
+    started = monotonic()
     data = {
         "generated_at": datetime.fromtimestamp(now / 1000, UTC).isoformat(),
         **report(path, now, hours=24),
@@ -167,6 +187,7 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
         and not i.get("expected_cutoff")
         and not i.get("schedule_changed")
         and not i.get("verification_pending")
+        and not i.get("tracking_excluded")
     )
     engine = database_engine(path, readonly=False)
     try:
@@ -203,6 +224,14 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                 elif state in {"open", "pending_open", "verification_pending"}:
                     state = "pending_resolved"
                     evidence = {}
+                    if (
+                        not issue.startswith("seat:")
+                        and old
+                        and old["last_notified_ms"] < old["first_seen_ms"]
+                    ):
+                        # A service condition cleared before its opening was delivered.
+                        # Keep its record, without sending a confusing unseen recovery.
+                        state = "resolved"
                 if issue in screening_incidents:
                     incident = screening_incidents[issue]
                     if incident.get("schedule_changed"):
@@ -214,10 +243,22 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                         # Policy retirement is not a successful seat recovery.
                         state = "resolved"
                         evidence["resolution"] = "expected_cutoff"
-                    if old is None and incident["recovery"]:
+                    if incident.get("tracking_excluded"):
+                        state = "resolved"
+                        evidence["resolution"] = "external_ticketing"
+                    if (
+                        old is None
+                        and incident["recovery"]
+                        and not incident.get("tracking_excluded")
+                        and not incident.get("expected_cutoff")
+                        and not incident.get("schedule_changed")
+                    ):
                         state = "pending_resolved"
                     evidence["screening_incident"] = incident
                 transition = old is None or state != old["state"]
+                if state in {"pending_open", "pending_resolved"}:
+                    if transition or "queued_at_ms" not in evidence:
+                        evidence["queued_at_ms"] = now
                 # Evidence refreshed each evaluation; preserve delivery attempt
                 evidence.update({"report_issues": sorted(current)})
                 conn.execute(
@@ -257,13 +298,21 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                         "SELECT * FROM alert_state WHERE state IN "
                         "('pending_open','pending_resolved') "
                         "AND (suppress_until_ms IS NULL OR suppress_until_ms <= :now) "
-                        "ORDER BY coalesce(suppress_until_ms,0),"
-                        "first_seen_ms,fingerprint LIMIT 2"
+                        "ORDER BY CASE "
+                        "WHEN fingerprint NOT LIKE 'seat:%' "
+                        "AND state='pending_open' THEN 0 "
+                        "WHEN state='pending_open' AND "
+                        "json_extract(evidence,'$.screening_incident.starts_at_ms')"
+                        ">=:now THEN 1 "
+                        "WHEN state='pending_resolved' THEN 2 ELSE 3 END, "
+                        "first_seen_ms,fingerprint LIMIT :limit"
                     ),
-                    {"now": now},
+                    {"now": now, "limit": MAX_DELIVERIES},
                 ).mappings()
             ]
         for item in pending:
+            if monotonic() - started >= DELIVERY_START_BUDGET_SECONDS:
+                break  # Remaining messages stay queued; no false send failure.
             opening = item["state"] == "pending_open"
             message = (
                 format_alert_message(item["fingerprint"], data)

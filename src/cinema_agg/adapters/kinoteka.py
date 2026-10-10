@@ -48,7 +48,8 @@ class KinotekaAdapter(BaseAdapter):
                         
                         data = {
                             'duration': duration_min,
-                            'poster': dp_poster_url
+                            'poster': dp_poster_url,
+                            'external_ticketing': external_ticketing(movie_soup.get_text(' ', strip=True)),
                         }
                         self._runtime_cache[movie_url] = data
                         return data
@@ -118,6 +119,8 @@ class KinotekaAdapter(BaseAdapter):
                     continue
 
                 lang, tags = extract_language_and_tags(title_raw)
+                if cache_data.get('external_ticketing'):
+                    tags.append('Bilety u organizatora')
 
                 # Extract poster URL
                 poster_url = None
@@ -145,3 +148,12 @@ class KinotekaAdapter(BaseAdapter):
                 ))
                 
         return screenings
+
+
+def external_ticketing(text: str) -> bool:
+    """Only explicit exclusive external sales; never infer from title or zero seats."""
+    normalized = ' '.join(text.casefold().split())
+    return (
+        'sprzedaż biletów wyłącznie' in normalized
+        and 'na stronie organizatora' in normalized
+    )

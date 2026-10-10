@@ -701,3 +701,9 @@ Rollback via existing SSH: disable `cinema-dns.service`, remove its unit and the
 resolved drop-in, run `systemctl daemon-reload` and restart only systemd-resolved.
 Restore current interface DNS with `resolvectl dns ens3 213.186.33.99`; no network
 reload is needed. This reintroduces the single-resolver weakness.
+## October 10 reliability update
+
+See [the deployment and reliability runbook](reliability-update.md) for the
+oneshot-safe updater, notification queue semantics, Cinema City serial pacing,
+health-query indexes and verified external-ticketing exclusions. These changes
+preserve observations and the existing public-site fetch workflow.

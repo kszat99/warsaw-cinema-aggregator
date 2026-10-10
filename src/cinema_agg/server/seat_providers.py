@@ -147,4 +147,4 @@ def transport_details(error: BaseException) -> dict[str, object]:
 def provider_spacing_ms(provider: str) -> int:
     # Keep a single shared chain request in flight. Multikino's largest observed
     # burst cannot fit 120s with a five-second post-request idle gap.
-    return 2000 if provider == "multikino" else PROVIDER_SPACING_MS
+    return 2000 if provider in {"multikino", "cinema_city"} else PROVIDER_SPACING_MS

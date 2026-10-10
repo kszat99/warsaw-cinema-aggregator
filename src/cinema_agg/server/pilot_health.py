@@ -14,9 +14,9 @@ from sqlalchemy import text
 
 from .backups import candidates
 from .database import database_engine, require_schema
+from .film_enrichment import metadata_health
 from .heartbeat import evaluator_health, latest_heartbeat
 from .horizon import horizon_health
-from .film_enrichment import metadata_health
 from .issue_summary import current_issue_summary
 from .offsite import health as offsite_health
 from .seat_incidents import classify_saved_availability, incidents
@@ -126,6 +126,12 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                         "SELECT j.id,j.provider,j.cinema_id,j.title,j.starts_at_ms,"
                         "j.offset_minutes,j.purpose,j.retry_at_ms, "
                         "j.state,j.due_at_ms,j.deadline_ms,j.source_observed_ms, "
+                        "EXISTS(SELECT 1 FROM seat_tracking_exclusions x "
+                        "WHERE x.cinema_id=j.cinema_id "
+                        "AND x.provider_cinema=j.provider_cinema "
+                        "AND x.cinema_event=j.cinema_event "
+                        "AND x.starts_at_ms=j.starts_at_ms "
+                        "AND x.verified_at_ms<=:now) AS tracking_excluded, "
                         "min(CASE WHEN o.outcome='success' THEN "
                         "o.attempted_at_ms END) AS success_at, "
                         "max(CASE WHEN o.outcome='availability_only' "
@@ -204,7 +210,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 dict(row)
                 for row in db.execute(
                     text(
-                        "SELECT fingerprint,state,last_notified_ms,"
+                        "SELECT fingerprint,state,first_seen_ms,last_notified_ms,"
                         "suppress_until_ms,evidence "
                         "FROM alert_state WHERE state IN ('pending_open',"
                         "'pending_resolved') "
@@ -218,7 +224,24 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     for notification in notifications:
         evidence = json.loads(notification.pop("evidence") or "{}")
         notification["delivery"] = evidence.get("delivery", {})
-    excluded = {"superseded", "identity_conflict", "cutoff_skipped"}
+        notification["queued_at_ms"] = evidence.get("queued_at_ms")
+    delivery_failures = sum(bool(n["delivery"].get("error")) for n in notifications)
+    queue_oldest = min(
+        (n["queued_at_ms"] for n in notifications if type(n["queued_at_ms"]) is int),
+        default=None,
+    )
+    excluded = {
+        "superseded",
+        "identity_conflict",
+        "cutoff_skipped",
+        "external_ticketing",
+    }
+    excluded_jobs = {
+        j
+        for i in seat_incidents
+        if i.get("tracking_excluded")
+        for j in i["failed_job_ids"]
+    }
     recovery_by_attempt = {
         attempt_id: incident["recovery"]
         for incident in seat_incidents
@@ -234,6 +257,9 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 attempt_row["verification_pending"] = incident.get(
                     "verification_pending", False
                 )
+                attempt_row["tracking_excluded"] = incident.get(
+                    "tracking_excluded", False
+                )
             if (
                 incident.get("expected_cutoff")
                 and attempt_row["attempt_id"] in incident["failed_attempt_ids"]
@@ -245,9 +271,19 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             ]
     raw_outcomes = outcomes
     outcomes = dict(
-        Counter(a["outcome"] for a in attempts if a["purpose"] == "scheduled")
+        Counter(
+            a["outcome"]
+            for a in attempts
+            if a["purpose"] == "scheduled" and not a.get("tracking_excluded")
+        )
     )
-    eligible = [j for j in jobs if j["state"] not in excluded]
+    eligible = [
+        j
+        for j in jobs
+        if j["state"] not in excluded
+        and j["id"] not in excluded_jobs
+        and not j["tracking_excluded"]
+    ]
     settled = [j for j in eligible if j["deadline_ms"] < now]
     countable = [
         j for j in settled if not j["availability_only"] or j["success_at"] is not None
@@ -313,11 +349,14 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         and not i.get("expected_cutoff")
         and not i.get("schedule_changed")
         and not i.get("verification_pending")
+        and not i.get("tracking_excluded")
         for i in seat_incidents
     ):
         issues.append("seat_incident_open")
-    if notifications:
+    if delivery_failures:
         issues.append("notification_delivery_pending")
+    elif queue_oldest is not None and now - queue_oldest > 60 * MINUTE:
+        issues.append("notification_backlog_stale")
     if heartbeat_age is None or heartbeat_age > 120:
         issues.append("worker_heartbeat_stale")
     if refresh_age is None or refresh_age > 7 * 60:
@@ -414,6 +453,14 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "status": "attention" if issues else "ok",
         "issues": issues,
         "notifications": notifications,
+        "notification_queue": {
+            "queued": len(notifications),
+            "failed_deliveries": delivery_failures,
+            "oldest_queued_at_ms": queue_oldest,
+            "oldest_age_minutes": (now - queue_oldest) / MINUTE
+            if queue_oldest is not None
+            else None,
+        },
         "storage": storage,
         "external_heartbeat": heartbeat,
         "raw_attempt_outcomes": raw_outcomes,
@@ -646,8 +693,12 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
-    "database_size_warning": "Database reached the 256MiB early-warning threshold. Offsite snapshots remain allowed up to512MiB; review growth before reaching that limit. This is not a disk-full warning.",
-    "film_enrichment_attention": "Movie enrichment failed, stuck or stale. Seat collection is separate; inspect sudo journalctl -u cinema-film-enrichment -n 30 --no-pager.",
+    "database_size_warning": "Database reached the 256MiB early-warning threshold. "
+    "Offsite snapshots remain allowed up to512MiB; review growth before reaching "
+    "that limit. This is not a disk-full warning.",
+    "film_enrichment_attention": "Movie enrichment failed, stuck or stale. "
+    "Seat collection is separate; inspect "
+    "sudo journalctl -u cinema-film-enrichment -n 30 --no-pager.",
     "horizon_refresh_attention": "Future-date refresh needs attention. Today/tomorrow "
     "refresh and seat collection are separate. Inspect horizon details below and "
     "sudo journalctl -u cinema-horizon -n 30 --no-pager.",
@@ -668,6 +719,8 @@ ISSUE_HELP = {
     "for the same event and start time. See unresolved incidents below.",
     "notification_delivery_pending": "Telegram messages are waiting for delivery. "
     "Delivery details follow; the alert timer retries failures every 15 minutes.",
+    "notification_backlog_stale": "Notifications have been queued for over60minutes. "
+    "This is delivery backlog, not proof Telegram or seat collection is down.",
     "worker_heartbeat_stale": "Worker heartbeat missing or older than 120s. "
     "Check: sudo journalctl -u cinema-seat-pilot -n 30 --no-pager",
     "schedule_refresh_stale": "No complete refresh in 7 hours. "
@@ -864,7 +917,14 @@ def render(data: dict[str, Any]) -> str:
         lines.extend("  " + line for line in refresh_explanation(data))
     lines.extend("  " + line for line in horizon_explanation(data))
     f = data.get("film_enrichment", {})
-    lines.append(f"  Movie enrichment: {f.get('status', 'not_started')} | last completion {local_time(f.get('finished_at_ms'))} | groups {f.get('film_count', 0)} | linked screenings {f.get('screening_count', 0)} | source warnings {f.get('warnings_count', 0)} | error {f.get('error_type') or 'none'}")
+    lines.append(
+        f"  Movie enrichment: {f.get('status', 'not_started')} "
+        f"| last completion {local_time(f.get('finished_at_ms'))} "
+        f"| groups {f.get('film_count', 0)} "
+        f"| linked screenings {f.get('screening_count', 0)} "
+        f"| source warnings {f.get('warnings_count', 0)} "
+        f"| error {f.get('error_type') or 'none'}"
+    )
     storage = data.get("storage")
     if storage:
         lines.append(
@@ -925,9 +985,22 @@ def render(data: dict[str, Any]) -> str:
         and not i.get("expected_cutoff")
         and not i.get("schedule_changed")
         and not i.get("verification_pending")
+        and not i.get("tracking_excluded")
     ]
     lines.append(f"  Active screening incidents: {len(active_incidents)}")
     for incident in data.get("seat_incidents", []):
+        if incident.get("tracking_excluded"):
+            lines.append(
+                "  EXTERNAL TICKETING (alert retired): "
+                f"{cinema_name(incident['cinema_id'])} | "
+                f"{safe_label(incident['title'])} "
+                f"| screening {local_time(incident['starts_at_ms'])}"
+            )
+            lines.append(
+                "    Provider directs ticket sales to organiser. "
+                "Historical attempts retained; no seat recovery claimed."
+            )
+            continue
         if incident.get("schedule_changed") or incident.get("verification_pending"):
             label = (
                 "SCHEDULE CHANGED (alert resolved)"
@@ -982,8 +1055,13 @@ def render(data: dict[str, Any]) -> str:
                 f"  Telegram: {notification['fingerprint']} | {notification['state']}",
                 f"    Last successful delivery: "
                 f"{local_time(notification['last_notified_ms'])}",
-                f"    Last try: {local_time(delivery.get('attempted_at_ms'))} | "
-                f"error: {delivery.get('error') or 'not recorded'}",
+                "    Delivery: "
+                + (
+                    f"failed: {delivery['error']} "
+                    f"at {local_time(delivery.get('attempted_at_ms'))}"
+                    if delivery.get("error")
+                    else "queued for bounded delivery; no send failure recorded"
+                ),
                 "    Retry eligible: "
                 + (
                     local_time(notification["suppress_until_ms"])

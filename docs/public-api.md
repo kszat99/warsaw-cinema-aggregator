@@ -147,3 +147,10 @@ The ID identifies a row in one publication. `screening_key` is the stable event
 revision identifier, but is not yet a detail-route lookup key. Historical row
 lookup continues to work after another snapshot is imported; observations can
 continue to change. None of these endpoints makes cinema requests or DB writes.
+
+## External ticketing policy
+
+Verified provider-exclusive external sales exclude only the exact cinema, venue,
+event and start-time revision from collection. Its availability capability and
+collection state are `unsupported`, with no next scheduled check. Historical
+attempts remain inspectable; this classification does not mean sold out or recovered.

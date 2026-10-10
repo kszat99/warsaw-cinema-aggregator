@@ -96,3 +96,40 @@ Public DNS resolvers1.1.1.1/9.9.9.9 remain configured onens3, cinema-dns active.
 DB173158400bytes (~165.1MiB),31GiB disk free; no current storage warning.
 Recommended next work: deployment/evaluator lifecycle, alert backlog clarity,
 Cinema City burst capacity and short health reads, Kinoteka event diagnostics.
+
+## Remediation verification
+
+The user subsequently authorized fixes. The managed updater now waits for
+activating/active/deactivating/reloading oneshots and postpones if busy; actual
+alert evaluation must succeed before its post-deployment heartbeat. Queue
+waiting and delivery failures are distinct, with service/upcoming alerts first
+and at most four deliveries per evaluation. Cinema City serial spacing is two
+seconds; no parallel requests within the chain were introduced.
+
+Production-copy migration retained historical row counts, passed SQLite integrity
+and foreign-key checks, and produced an approximately 181 MiB database. All 210
+incident episodes matched the previous query's evidence. Health-report wall time
+was 1.56 seconds, down from about 10 seconds. This reduces lock exposure but does not
+promise zero contention or future peak-batch success.
+
+The Kinoteka festival detail page explicitly states ticket sales exclusively at
+festival box offices and on the organiser's website. This supports exact-event
+external-ticketing exclusions, not a numeric 0/0 seat observation or a fabricated
+recovery. Invalid counts for other events remain errors with explicit diagnostics.
+Deployed 20:46:50 CEST after the running refresh finished. Worker maintenance 8 seconds;
+updater total 13.59 seconds. All 84 installed Python assets match the wheel. Schema,
+quick_check, foreign_key_check and four live API routes passed. Live health report
+1.94seconds; zero service issues, queued notifications and failed deliveries.
+Worker heartbeat below one second; no overdue unfinished jobs. Fifteen historical
+misses remain, alongside three unresolved upcoming screening incidents. Exact
+Kinoteka revisions with earlier network failures responded successfully to
+read-only diagnostics; these do not replace missing scheduled observations or
+fabricate recovery. New managed backup includes 0015 and two festival exclusions.
+
+Offsite upload/restore verification completed 20:49:45 CEST. Whole-file checksum,
+integrity/foreign keys, schema, historical counts and repository check passed.
+Cloud storage approximately 141 MiB, below warning/budget thresholds.
+
+Initial production collection:28scheduled successes after restart, eight Cinema
+City jobs at20:50CEST all done, no newly missed windows. All seven timers active,
+worker heartbeat0.4seconds. Future larger batches remain a validation requirement.

@@ -6,6 +6,62 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 10 — reliability remediation
+
+Implemented a managed wheel updater that stops timers, waits for all running
+oneshot operations (including activating/deactivating states), and postpones
+deployment unless there is a quiet seat-check window. It preserves a consistent
+database/package rollback pair and requires real alert evaluation before the
+next heartbeat. See deploy/update-seat-pilot.py and docs/reliability-update.md.
+
+Notification queues now distinguish waiting messages from failed delivery, record
+actual enqueue time, prioritize service/upcoming-screening alerts, and deliver up
+to four messages per evaluation. Service issues that clear before their opening
+message was delivered do not produce an unexplained recovery notification.
+
+Cinema City keeps one in-flight request across the chain, with a two-second
+post-request pause instead of five. Provider block cooldowns remain unchanged.
+New indexes and a failure-first incident query reduce health-report reads.
+Production-copy verification: all 210 historical incident episodes matched the
+previous implementation; health report took 1.56 seconds versus approximately
+10 seconds before. Migration retained all six checked historical table counts,
+passed quick_check and foreign_key_check; copied database size approximately 181 MiB.
+
+Kinoteka's festival page explicitly directs sales exclusively to the organiser.
+Verified external-ticketing entries are excluded by exact venue/event/start
+identity. Prior failed snapshots remain; retirement does not claim successful
+seat collection or sold-out status. Invalid numeric responses now include safe
+reported counts in diagnostics. The API exposes excluded collection as unsupported.
+
+Verification: all 417 tests passed, including exact-exclusion API, coverage,
+deployment rollback and slow-notification budget regressions. Clean wheel
+installation and strict type checking passed. Deployed October 10 at 20:46:50 CEST
+after the existing refresh completed naturally. Worker maintenance was 8 seconds;
+the full updater including real evaluator/heartbeat verification took 13.59 seconds.
+All 84 installed Python assets match the wheel; schema 0015, quick_check and
+foreign_key_check passed. Readiness/catalog/dates/200 screenings returned HTTP200.
+Live health report 1.94 seconds, zero service issues, zero queued/failed deliveries,
+no overdue unfinished jobs and worker heartbeat below one second. A fresh managed
+backup includes the new schema and two source-verified festival exclusions.
+
+Health ATTENTION still includes 15 historical missed checks and three unresolved
+upcoming screenings: Elektronik Pompa explicitly unavailable, and two Kinoteka
+network failures from earlier. Exact affected Kinoteka revisions now respond
+successfully in read-only diagnostics (Primetime 11/37/48; Social Reckoning 44/4/48),
+but those diagnostic reads do not fabricate scheduled recovery or fill missed
+snapshots. Real scheduled observations will establish incident recovery.
+
+Encrypted offsite backup and restore verified at 20:49:45 CEST: whole-file checksum,
+schema, integrity, foreign keys, eight historical table counts and repository
+check passed. Cloud footprint 147735792 bytes (~141 MiB), no storage warning.
+
+First post-deployment observations:28scheduled successes, including all eight
+Cinema City jobs due20:50CEST; no new missed windows. All seven timers restored,
+worker heartbeat0.4seconds. This is an initial live check; larger peak batches
+remain to be observed before claiming the capacity issue eliminated.
+Next: observe busy Cinema City batches, then resume durable 14-day publication
+evidence. The existing GitHub site remains unchanged.
+
 ### October 10 — monitoring investigation before more API work
 
 User-reported10minuteHealthchecks failure traced to API deployment interrupting

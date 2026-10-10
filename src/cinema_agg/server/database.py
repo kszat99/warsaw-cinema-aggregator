@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
-SCHEMA_REVISION = "0014_public_availability"
+SCHEMA_REVISION = "0015_incident_lookup"
 BUSY_TIMEOUT_MS = 5000
 
 
@@ -84,9 +84,13 @@ def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engi
         started = time.monotonic()
         frames = traceback.extract_stack(sys._getframe(), limit=18)
         caller = next(
-            (f"{Path(frame.filename).stem}.{frame.name}" for frame in reversed(frames)
-             if "cinema_agg" in frame.filename and frame.name != "begin"
-             and Path(frame.filename).name != "database.py"),
+            (
+                f"{Path(frame.filename).stem}.{frame.name}"
+                for frame in reversed(frames)
+                if "cinema_agg" in frame.filename
+                and frame.name != "begin"
+                and Path(frame.filename).name != "database.py"
+            ),
             "database",
         )
         fields = {"caller": caller, "mode": "read" if readonly else "write"}
@@ -96,7 +100,9 @@ def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engi
                 connection.exec_driver_sql("BEGIN" if readonly else "BEGIN IMMEDIATE")
                 waited = round((time.monotonic() - started) * 1000, 1)
                 connection.info["transaction_timing"] = {
-                    **fields, "started": time.monotonic(), "ending": "abandoned",
+                    **fields,
+                    "started": time.monotonic(),
+                    "ending": "abandoned",
                 }
                 if waited >= 100:
                     _timing("database_lock_acquired", wait_ms=waited, **fields)
@@ -109,8 +115,11 @@ def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engi
                     or code & 255 != sqlite3.SQLITE_BUSY
                     or attempt == 2
                 ):
-                    _timing("database_lock_failed", wait_ms=round(
-                        (time.monotonic() - started) * 1000, 1), **fields)
+                    _timing(
+                        "database_lock_failed",
+                        wait_ms=round((time.monotonic() - started) * 1000, 1),
+                        **fields,
+                    )
                     raise
                 # Retry acquisition only, before any transactional work occurs.
                 logging.getLogger(__name__).warning(
@@ -158,7 +167,15 @@ def require_schema(connection: Connection) -> None:
     if versions != [SCHEMA_REVISION]:
         raise SchemaUnavailable("Database schema does not match this application.")
     connection.execute(text("SELECT id,payload FROM film_payloads LIMIT 0"))
-    connection.execute(text("SELECT snapshot_id,ordinal,payload_id FROM screening_films LIMIT 0"))
+    connection.execute(
+        text("SELECT snapshot_id,ordinal,payload_id FROM screening_films LIMIT 0")
+    )
+    connection.execute(
+        text(
+            "SELECT cinema_id,provider_cinema,cinema_event,starts_at_ms "
+            "FROM seat_tracking_exclusions LIMIT 0"
+        )
+    )
     connection.execute(
         text("SELECT job_id,run_id,verified_ms FROM schedule_removals LIMIT 0")
     )

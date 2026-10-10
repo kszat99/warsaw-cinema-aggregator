@@ -24,6 +24,7 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
                 "expected_cutoff",
                 "schedule_changed",
                 "verification_pending",
+                "tracking_excluded",
             )
         ):
             continue
@@ -70,6 +71,12 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
     )
     if pending:
         lines.append(f"Screenings awaiting schedule verification: {pending}")
+    queue = data.get("notification_queue", {})
+    if queue.get("queued"):
+        lines.append(
+            f"Queued notifications: {queue['queued']} | "
+            f"failed deliveries: {queue.get('failed_deliveries', 0)}"
+        )
     lines.append("Details: sudo cinema-pilot-status")
     return lines
 

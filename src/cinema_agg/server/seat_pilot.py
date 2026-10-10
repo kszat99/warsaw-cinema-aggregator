@@ -66,8 +66,6 @@ def latest_snapshot_id(engine: Engine) -> str | None:
         connection.close()
 
 
-
-
 def plan(
     engine: Engine, now: int, *, diagnostic: bool = False, cinema_id: str | None = None
 ) -> int:
@@ -116,7 +114,7 @@ def plan(
         rows = (
             connection.execute(
                 text(
-                    "SELECT cinema_id, booking_url, title_raw, "
+                    "SELECT cinema_id, booking_url, title_raw, tags, "
                     "starts_at_ms, scraped_at_ms FROM "
                     "screenings "
                     "WHERE snapshot_id=(SELECT id FROM imports ORDER BY "
@@ -161,6 +159,14 @@ def plan(
             .all()
         )
         starts_by_event: dict[tuple[str, str], set[int]] = {}
+        tracking_exclusions = set(
+            connection.execute(
+                text(
+                    "SELECT cinema_id,provider_cinema,cinema_event,starts_at_ms "
+                    "FROM seat_tracking_exclusions"
+                )
+            ).tuples()
+        )
         for row in rows:
             try:
                 key = job_identity(row["cinema_id"], row["booking_url"] or "")
@@ -173,6 +179,50 @@ def plan(
                     row["cinema_id"], row["booking_url"] or ""
                 )
             except (ValueError, TypeError):
+                continue
+            if row["cinema_id"] == "kinoteka" and "Bilety u organizatora" in json.loads(
+                row["tags"]
+            ):
+                connection.execute(
+                    text(
+                        "INSERT INTO seat_tracking_exclusions "
+                        "(cinema_id,provider_cinema,cinema_event,starts_at_ms,"
+                        "reason,verified_at_ms) "
+                        "VALUES (:catalog,:cinema,:event,:start,"
+                        "'external_ticketing',:now) "
+                        "ON CONFLICT DO NOTHING"
+                    ),
+                    {
+                        "catalog": row["cinema_id"],
+                        "cinema": cinema,
+                        "event": event_id,
+                        "start": row["starts_at_ms"],
+                        "now": now,
+                    },
+                )
+                tracking_exclusions.add(
+                    (row["cinema_id"], cinema, event_id, row["starts_at_ms"])
+                )
+            if (
+                row["cinema_id"],
+                cinema,
+                event_id,
+                row["starts_at_ms"],
+            ) in tracking_exclusions:
+                connection.execute(
+                    text(
+                        "UPDATE seat_jobs SET state='external_ticketing' "
+                        "WHERE cinema_id=:catalog AND provider_cinema=:cinema "
+                        "AND cinema_event=:event AND starts_at_ms=:start "
+                        "AND state='pending'"
+                    ),
+                    {
+                        "catalog": row["cinema_id"],
+                        "cinema": cinema,
+                        "event": event_id,
+                        "start": row["starts_at_ms"],
+                    },
+                )
                 continue
             if (
                 row["cinema_id"] != "amondo"
@@ -508,6 +558,12 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
             return result
         data = response.json()
         available, unavailable = data.get("seatsLeft"), data.get("totalOccupied")
+        result["diagnostics"] = {
+            "phase": "occupancy",
+            "reason": "Provider seat counts are missing or invalid",
+            "available_reported": available if type(available) is int else None,
+            "occupied_reported": unavailable if type(unavailable) is int else None,
+        }
         if (
             type(available) is not int
             or type(unavailable) is not int
@@ -515,7 +571,19 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
             or unavailable < 0
             or not 0 < available + unavailable <= 5000
         ):
+            if (
+                type(available) is int
+                and type(unavailable) is int
+                and available == 0
+                and unavailable == 0
+            ):
+                result["diagnostics"]["reason"] = (
+                    "Provider reports zero available and zero occupied seats; "
+                    "no usable capacity. This does not establish sold out "
+                    "or sales closure."
+                )
             raise ValueError("Untrusted seat counts")
+        result.pop("diagnostics", None)
         result.update(
             outcome="success",
             available=available,
@@ -530,6 +598,13 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
         result["outcome"] = transport_outcome(error)
     except (ValueError, AttributeError, TypeError):
         result["outcome"] = "invalid_data"
+        result.setdefault(
+            "diagnostics",
+            {
+                "phase": "occupancy",
+                "reason": "Provider response is not a valid seat-count JSON object",
+            },
+        )
     return result
 
 

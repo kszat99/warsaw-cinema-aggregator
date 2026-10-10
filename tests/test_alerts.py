@@ -84,3 +84,48 @@ def test_message_budget_and_no_markdown():
         'evidence': {'failed_attempts': [dict(title='x'*10000, outcome='network_error')]*5}})
     assert len(message) < 3500
     assert 'historical errors' in message
+
+
+def test_service_clear_before_open_delivery_does_not_notify(engine, tmp_path, monkeypatch):
+    data = {'issues': ['worker_heartbeat_stale'], 'evidence': {}}
+    monkeypatch.setattr(alerts, 'report', lambda *a, **k: data)
+    calls = []
+    monkeypatch.setattr(alerts, 'send_telegram', lambda *a: (calls.append(a) or False, 'timeout'))
+    alerts.evaluate_alerts(tmp_path/'seats.sqlite3', NOW, Settings())
+    data['issues'] = []
+    alerts.evaluate_alerts(tmp_path/'seats.sqlite3', NOW+alerts.RETRY_MS, Settings())
+    assert len(calls) == 1
+    with engine.connect() as db:
+        assert db.execute(text('SELECT state FROM alert_state')).scalar_one() == 'resolved'
+
+
+def test_service_alerts_take_priority_and_delivery_budget_is_bounded(engine, tmp_path, monkeypatch):
+    issues = ['worker_heartbeat_stale', 'offsite_backup_attention',
+              'alert_evaluator_failed_or_stale', 'disk_space_low', 'database_size_warning']
+    monkeypatch.setattr(alerts, 'report', lambda *a, **k: {'issues': issues, 'evidence': {}})
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO alert_state (fingerprint,state,first_seen_ms,last_seen_ms,last_notified_ms,evidence) VALUES ('seat:old','pending_open',1,1,0,'{}')"))
+    sent = []
+    monkeypatch.setattr(alerts, 'send_telegram', lambda message, settings: (sent.append(message) or True, None))
+    alerts.evaluate_alerts(tmp_path/'seats.sqlite3', NOW, Settings())
+    assert len(sent) == alerts.MAX_DELIVERIES == 4
+    assert all('SEAT CHECK FAILED' not in s for s in sent)
+    with engine.connect() as db:
+        assert db.execute(text("SELECT count(*) FROM alert_state WHERE state='pending_open' AND fingerprint NOT LIKE 'seat:%'")).scalar_one() == 1
+
+
+def test_slow_delivery_leaves_remaining_messages_queued(engine, tmp_path, monkeypatch):
+    issues = ['worker_heartbeat_stale', 'disk_space_low', 'database_size_warning']
+    monkeypatch.setattr(alerts, 'report', lambda *a, **k: {'issues': issues, 'evidence': {}})
+    clock = [0]
+    monkeypatch.setattr(alerts, 'monotonic', lambda: clock[0])
+    sent = []
+    def send(message, settings):
+        sent.append(message)
+        clock[0] += alerts.DELIVERY_START_BUDGET_SECONDS
+        return True, None
+    monkeypatch.setattr(alerts, 'send_telegram', send)
+    alerts.evaluate_alerts(tmp_path/'seats.sqlite3', NOW, Settings())
+    assert len(sent) == 1
+    with engine.connect() as db:
+        assert db.execute(text("SELECT count(*) FROM alert_state WHERE state='pending_open'")).scalar_one() == 2

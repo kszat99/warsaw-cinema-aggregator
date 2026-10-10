@@ -35,8 +35,8 @@ def test_groups_can_be_claimed_concurrently_but_same_group_cannot(engine):
     assert claim(engine, NOW, dispatch_group="cinema_city") is None
     assert claim(engine, NOW, dispatch_group="kinoteka") is None
     finish(engine, city, result(), NOW + 100)
-    assert claim(engine, NOW + 5099, dispatch_group="cinema_city") is None
-    assert claim(engine, NOW + 5100, dispatch_group="cinema_city") is not None
+    assert claim(engine, NOW + 2099, dispatch_group="cinema_city") is None
+    assert claim(engine, NOW + 2100, dispatch_group="cinema_city") is not None
 
 
 def test_blocked_group_does_not_block_other_provider(engine):

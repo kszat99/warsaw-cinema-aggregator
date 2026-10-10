@@ -40,13 +40,21 @@ def classify_saved_availability(row: Any) -> dict[str, Any]:
 def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
     rows = connection.execute(
         text(
+            "WITH failed_events AS ("
+            "SELECT DISTINCT j.provider,j.provider_cinema,j.cinema_event,"
+            "j.starts_at_ms "
+            "FROM seat_observations o JOIN seat_jobs j ON j.id=o.job_id "
+            "WHERE j.purpose='scheduled' AND o.attempted_at_ms<=:now "
+            "AND o.outcome NOT IN ('success','availability_only','closed','running')) "
             "SELECT j.provider,j.cinema_id,j.provider_cinema,"
             "j.cinema_event,j.starts_at_ms,j.title,"
             "j.id AS job_id,j.offset_minutes,"
             "o.id,o.attempted_at_ms,o.finished_at_ms,o.outcome,o.available,"
             "o.unavailable,o.capacity,o.http_status,o.diagnostics_json "
-            "FROM seat_observations o "
-            "JOIN seat_jobs j ON j.id=o.job_id WHERE j.purpose='scheduled' "
+            "FROM failed_events e JOIN seat_jobs j ON j.provider=e.provider "
+            "AND j.provider_cinema=e.provider_cinema AND j.cinema_event=e.cinema_event "
+            "AND j.starts_at_ms=e.starts_at_ms "
+            "JOIN seat_observations o ON o.job_id=j.id WHERE j.purpose='scheduled' "
             "AND o.outcome!='running' AND o.attempted_at_ms<=:now "
             "ORDER BY o.attempted_at_ms,o.id"
         ),
@@ -120,6 +128,16 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
     }
     from .seat_pilot import job_identity
 
+    exclusions = set(
+        connection.execute(
+            text(
+                "SELECT cinema_id,provider_cinema,cinema_event,starts_at_ms "
+                "FROM seat_tracking_exclusions WHERE verified_at_ms<=:now"
+            ),
+            {"now": now},
+        ).tuples()
+    )
+
     for incident in result:
         job = (
             connection.execute(
@@ -136,6 +154,12 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
             ),
             {"cinema": incident["cinema_id"], "start": incident["starts_at_ms"]},
         ).scalars()
+        incident["tracking_excluded"] = (
+            incident["cinema_id"],
+            job["provider_cinema"],
+            job["cinema_event"],
+            incident["starts_at_ms"],
+        ) in exclusions
         for url in urls:
             if not url:
                 continue
@@ -300,6 +324,11 @@ def incident_message(incident: dict[str, Any]) -> str:
         lines.append("Transport: " + safe_label(str(details["transport_error"])))
         lines.append(
             "Exception types: " + ", ".join(details.get("exception_chain", []))
+        )
+    if "available_reported" in details:
+        lines.append(
+            f"Provider reported: {details.get('available_reported')} available / "
+            f"{details.get('occupied_reported')} occupied (not validated seat counts)"
         )
     if details.get("sold_out_confirmed"):
         lines.append(
