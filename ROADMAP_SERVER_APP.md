@@ -6,6 +6,25 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 10 — monitoring investigation before more API work
+
+User-reported10minuteHealthchecks failure traced to API deployment interrupting
+aType=oneshot alert evaluation at19:28:07CEST. Heartbeats explicitly signalled
+stale evaluation19:37:52–19:47:52, not a missing-ping/collector outage.79numeric
+seat observations succeeded during that interval. Deployment running-operation
+guard must include activating/deactivating states and await real evaluator success.
+
+Also identified15CinemaCity missed windows during22–25job batches; five-second
+serial pacing exceeds120second near-start capacity. Health-report read locks9–11s
+and one database_busy dispatch deferral merit improvement. Seven notifications
+queued behind2messages/15min cap; backlog is not necessarily Telegram failure.
+Kinoteka festival event returns0available/0occupied HTTP200, currentlyinvalid_data
+without useful diagnostics; classify only after verifying event type.
+
+No operational/code changes during investigation. Prioritize these reliability
+tasks before resuming durable14day publication verification. Detailed evidence:
+docs/incident-2026-10-10-monitoring.md.
+
 ### October 10 — API catalog and screening detail continuation
 
 Added GET/api/v1/cinemas (all23configured venues,20tracking-enabled),
