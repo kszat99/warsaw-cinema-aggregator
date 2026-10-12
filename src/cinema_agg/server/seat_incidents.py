@@ -14,6 +14,25 @@ from .seat_providers import EXPECTED_CUTOFF_OUTCOMES, cinema_name
 def classify_saved_availability(row: Any) -> dict[str, Any]:
     """Correct report interpretation from explicit evidence; raw rows stay unchanged."""
     result = dict(row)
+    if (
+        result.get("provider") == "helios"
+        and result.get("http_status") == 400
+        and result.get("outcome") == "upstream_error"
+    ):
+        details = json.loads(result.get("diagnostics_json") or "{}")
+        try:
+            message = json.loads(details.get("response_text", ""))["error"]["message"]
+            if isinstance(message, str) and message.startswith(
+                "Krótkie prace utrzymaniowe."
+            ):
+                details.update(
+                    reason="Helios reports temporary maintenance",
+                    provider_maintenance=True,
+                    provider_message=message[:500],
+                )
+                result["diagnostics_json"] = json.dumps(details)
+        except (ValueError, KeyError, TypeError):
+            pass
     if result["outcome"] not in {"invalid_data", "data_validation_error"}:
         return result
     if result.get("http_status") != 200:
@@ -63,6 +82,7 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     active: dict[tuple[str, str, str, int], dict[str, Any]] = {}
     last_success: dict[tuple[str, str, str, int], dict[str, Any]] = {}
+    prestart_success: dict[tuple[str, str, str, int], dict[str, Any]] = {}
     for saved_row in rows:
         row = classify_saved_availability(saved_row)
         key = (
@@ -73,6 +93,11 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
         )
         if row["outcome"] in {"success", "availability_only"}:
             last_success[key] = dict(row)
+            if (
+                row["finished_at_ms"] is not None
+                and row["finished_at_ms"] < row["starts_at_ms"]
+            ):
+                prestart_success[key] = dict(row)
             incident = active.pop(key, None)
             if incident is not None:
                 incident["recovery"] = dict(row)
@@ -80,8 +105,18 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
         if row["outcome"] == "closed":
             continue  # Explicit sales closure is not a transport failure or recovery.
         prior = last_success.get(key)
+        details = json.loads(row.get("diagnostics_json") or "{}")
+        kultura_late_session = (
+            row["provider"] == "msi_kultura"
+            and details.get("reason")
+            == "Seat page unavailable; closure not established"
+            and details.get("path") == "/MSI/SessionExpired.aspx"
+        )
+        if row["provider"] == "msi_kultura":
+            prior = prestart_success.get(key)
         expected = (
             row["outcome"] in EXPECTED_CUTOFF_OUTCOMES.get(row["provider"], set())
+            and (row["provider"] != "msi_kultura" or kultura_late_session)
             and row["offset_minutes"] >= 0
             and row["attempted_at_ms"] >= row["starts_at_ms"]
             and prior is not None
@@ -263,6 +298,10 @@ def incident_message(incident: dict[str, Any]) -> str:
     if incident.get("verification_outcome"):
         lines.append("Schedule verification: " + str(incident["verification_outcome"]))
     reasons = {
+        "provider_start_changed": (
+            "Provider booking reports a changed screening time; "
+            "schedule verification requested."
+        ),
         "Seat counts disagree": (
             "Published seat counts do not agree with the selectable "
             "map or its capacity."
@@ -324,6 +363,13 @@ def incident_message(incident: dict[str, Any]) -> str:
         lines.append("Transport: " + safe_label(str(details["transport_error"])))
         lines.append(
             "Exception types: " + ", ".join(details.get("exception_chain", []))
+        )
+    if type(details.get("provider_start_ms")) is int:
+        lines.append(
+            "Provider booking time: " + local_time(details["provider_start_ms"])
+        )
+        lines.append(
+            "Previously scheduled time: " + local_time(incident["starts_at_ms"])
         )
     if "available_reported" in details:
         lines.append(

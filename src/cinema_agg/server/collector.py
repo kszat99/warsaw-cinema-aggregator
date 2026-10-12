@@ -75,7 +75,7 @@ def legacy_catalog() -> tuple[dict[str, Cinema], dict[str, type[Adapter]]]:
     )
 
 
-def make_fetch(client: httpx.AsyncClient) -> Fetch:
+def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fetch:
     cinemas, adapters = legacy_catalog()
     instances = {
         key: adapters[c.adapter](c.id, c.name, c.url) for key, c in cinemas.items()
@@ -105,6 +105,12 @@ def make_fetch(client: httpx.AsyncClient) -> Fetch:
         with contextlib.redirect_stdout(QuietOutput()):
             rows = await instances[cinema_id].fetch_screenings(target, client)
         validated = [LegacyScreening.model_validate(row.model_dump()) for row in rows]
+        if database is not None:
+            from .multikino_times import reconcile_booking_times
+
+            await reconcile_booking_times(
+                client, database, cinema_id, target, validated
+            )
         if cinema_id in {"elektronik", "luna"}:
             # Embedded widget duplicates desktop/mobile entries, not screenings.
             validated = list(
@@ -113,6 +119,22 @@ def make_fetch(client: httpx.AsyncClient) -> Fetch:
         return validated
 
     return fetch
+
+
+async def fetch_with_retry(
+    fetch: Fetch, cinema: str, target: date
+) -> list[LegacyScreening]:
+    for attempt in range(2):
+        try:
+            return await fetch(cinema, target)
+        except httpx.HTTPStatusError as error:
+            if attempt or error.response.status_code < 500:
+                raise
+        except httpx.TransportError:
+            if attempt:
+                raise
+        await asyncio.sleep(5)
+    raise RuntimeError("Unreachable retry state")
 
 
 async def collect(
@@ -138,7 +160,9 @@ async def collect(
         baseline = screenings_page(reader, limit=50000, offset=0, include_public=False)
         base_id = baseline.snapshot.id if baseline.snapshot else None
         rows = [
-            LegacyScreening.model_validate(row.model_dump(include=set(LegacyScreening.model_fields)))
+            LegacyScreening.model_validate(
+                row.model_dump(include=set(LegacyScreening.model_fields))
+            )
             for row in baseline.screenings
         ]
         with engine.begin() as connection:
@@ -178,7 +202,7 @@ async def collect(
                     if cooldown:
                         raise CollectionCooldown
                     fresh = await asyncio.wait_for(
-                        fetch(cinema_id, target), timeout_seconds
+                        fetch_with_retry(fetch, cinema_id, target), timeout_seconds
                     )
                     observed = utc_datetime(now_ms())
                     for row in fresh:
@@ -385,7 +409,7 @@ def main() -> None:
                 Settings.from_environment().database_path,
                 selected,
                 [args.start + timedelta(days=i) for i in range(args.days)],
-                make_fetch(client),
+                make_fetch(client, database=Settings.from_environment().database_path),
             )
 
     try:

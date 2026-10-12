@@ -1,10 +1,48 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-10. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-12. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+### October 12 — collection repairs
+
+Fixed Multikino changed-time verification and bounded booking-detail correction
+for previously flagged sessions; published Reduta 14:45/17:15 revisions while
+retaining old observations. Added one transient schedule-fetch retry and a
+failed-scope-only horizon repair; Elektronik October 24 repaired, horizon complete.
+Full schedule-health freshness no longer resets on a single-cinema repair.
+
+Helios now validates occupancy against cached physical seat layouts and preserves
+provider counters. Physical capacity includes permanently blocked places; the
+affected hall has 207 physical places versus 204 offered for sale. Kultura ends routine checks at T−5; only matching
+late session-expiry failures with a timely pre-start success are policy-retired.
+Earlier failures remain actionable. No sales-closure/sold-out claims are inferred.
+
+Older rollback copies are SHA256-verified gzip archives; nightly backups retain
+the newest 3 originals. Archives are counted in the 4 GiB budget, sized for the actual
+11 managed-copy retention and 3 rollback originals. Initial archival saved 820 MiB;
+local backup totals 1.89 GiB, with offsite restore verification successful.
+
+Initial release deployed and live verified:85matching Python assets, readiness,
+integrity/foreign keys, no missed/overdue checks, no notification-delivery failure,
+and zero original service warnings. Supplemental Helios-maintenance alerts/retries
+and Wisła HTTP503 retries deployed 14:46:12 CEST after the regular refresh completed.
+The new Elektronik October 13 protocol failure was repaired with a published
+single-date refresh; full-cohort freshness remains intact. Raw failures retained.
+Final layout release deployed at 15:33:02 CEST. Verification: 435 tests; lint,
+types and source secret scan passed. No failed units or missed/overdue checks;
+zero service issues, 99.5% coverage. Local/offsite backups verified; 19 rollback
+archives plus 3 originals, local total about 2.04 GiB, remote bucket 186 MiB.
+Reduta T−5/T0/T+5 succeeded. Helios geometry audit corrected 19 successful
+observations from today's intermediate release with original values retained.
+Older Helios history needs a capacity-basis audit before trend analytics.
+One earlier Helios maintenance incident remains until its next scheduled check.
+See docs/incident-2026-10-12-collection.md for policy, evidence and restoration.
+Next: monitor revised sessions and plan publication-snapshot retention (DB now
+229 MiB against a 256 MiB warning), then resume 14-day publication evidence/API
+integration. Existing GitHub site unchanged.
 
 ### October 10 — reliability remediation
 

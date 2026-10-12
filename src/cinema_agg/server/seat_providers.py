@@ -39,7 +39,7 @@ OFFSETS = {
     "cinema_city": (*HISTORY_OFFSETS, -5, 0, 5, 10),
     "msi_wisla": (*HISTORY_OFFSETS, -5, -2),
     "msi_atlantic": (*HISTORY_OFFSETS, -5),
-    "msi_kultura": (*HISTORY_OFFSETS, -5, 0, 5),
+    "msi_kultura": (*HISTORY_OFFSETS, -5),
     "bilety24_elektronik": (*HISTORY_OFFSETS, -5, 0, 5),
     "bilety24_luna": (-1440, -360, -60, -5),
     "helios": (*HISTORY_OFFSETS, -5, 0, 5),
@@ -47,6 +47,7 @@ OFFSETS = {
     "amondo": (*HISTORY_OFFSETS, -5, -2),
 }
 EXPECTED_CUTOFF_OUTCOMES = {
+    "msi_kultura": {"data_validation_error"},
     "msi_wisla": {"sales_unavailable"},
     "msi_atlantic": {"sales_unavailable"},
     "amondo": {"listing_absent", "sales_unavailable"},
@@ -80,7 +81,7 @@ RETRY_BUDGET_MS = {
     "msi_kultura": 40_000,
     "bilety24_elektronik": 20_000,
     "bilety24_luna": 20_000,
-    "helios": 40_000,
+    "helios": 60_000,
     "multikino": 60_000,
     "amondo": 60_000,
 }

@@ -33,11 +33,10 @@ def verification_due(engine: Any, now: int) -> bool:
             connection.cursor()
             .execute(
                 "SELECT 1 FROM schedule_refresh_requests WHERE state='pending' "
-                "AND due_ms<=? AND coalesce((SELECT cooldown_until_ms "
-                "FROM seat_provider_status WHERE provider='cinema_city'),0)<=? "
+                "AND due_ms<=? "
                 "AND coalesce((SELECT max(started_ms) "
                 "FROM schedule_refresh_requests),0)+?<=? LIMIT 1",
-                (now, now, REFRESH_SPACING_MS, now),
+                (now, REFRESH_SPACING_MS, now),
             )
             .fetchone()
         )
@@ -192,12 +191,14 @@ def verify_next(path: Path, now: int) -> bool:
                 )
                 if row is None:
                     return False
+                from .seat_providers import PROVIDERS
+
                 if connection.execute(
                     text(
-                        "SELECT count(*) FROM seat_jobs WHERE provider='cinema_city' "
+                        "SELECT count(*) FROM seat_jobs WHERE provider=:provider "
                         "AND state='running' AND lease_until_ms>=:now"
                     ),
-                    {"now": now},
+                    {"now": now, "provider": PROVIDERS[row["cinema_id"]]},
                 ).scalar_one():
                     return False
                 request = dict(row)
@@ -235,7 +236,7 @@ def verify_next(path: Path, now: int) -> bool:
                         path,
                         [request["cinema_id"]],
                         [datetime.fromisoformat(request["target_date"]).date()],
-                        make_fetch(client),
+                        make_fetch(client, database=path),
                     )
 
             outcome = "verification_failed"

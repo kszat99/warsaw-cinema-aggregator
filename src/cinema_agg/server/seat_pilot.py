@@ -707,8 +707,12 @@ def finish(
                     )
                 )
                 or (
-                    result["outcome"] == "upstream_error"
-                    and result.get("http_status") in {500, 502, 503, 504}
+                    result["outcome"] in {"upstream_error", "http_error"}
+                    and (
+                        result.get("http_status") in {500, 502, 503, 504}
+                        or (result.get("diagnostics") or {}).get("provider_maintenance")
+                        is True
+                    )
                 )
             )
             and not result["cooldown_ms"]

@@ -121,9 +121,20 @@ def probe(
             str(details["id"]) != event
             or details["venueCode"] != cinema
             or start.tzinfo is None
-            or int(start.timestamp() * 1000) != starts_at_ms
         ):
             raise ValueError("Screening identity or start time mismatch")
+        if int(start.timestamp() * 1000) != starts_at_ms:
+            result.update(
+                outcome="screening_missing",
+                diagnostics=dict(
+                    phase=phase,
+                    reason="provider_start_changed",
+                    expected_start_ms=starts_at_ms,
+                    provider_start_ms=int(start.timestamp() * 1000),
+                    provider_start=start.isoformat(),
+                ),
+            )
+            return result
         if details.get("isBookingClosed") is True:
             result.update(
                 outcome="sales_unavailable",

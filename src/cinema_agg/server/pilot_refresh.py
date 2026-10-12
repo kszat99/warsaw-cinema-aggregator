@@ -56,7 +56,7 @@ def main() -> None:
                     path,
                     list(SCHEDULE_CINEMAS),
                     [today, today + timedelta(days=1)],
-                    make_fetch(client),
+                    make_fetch(client, database=path),
                 )
 
         result = asyncio.run(refresh())

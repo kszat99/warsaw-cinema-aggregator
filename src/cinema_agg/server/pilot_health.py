@@ -19,6 +19,7 @@ from .heartbeat import evaluator_health, latest_heartbeat
 from .horizon import horizon_health
 from .issue_summary import current_issue_summary
 from .offsite import health as offsite_health
+from .schedule_sources import SCHEDULE_CINEMAS
 from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
 from .settings import Settings
@@ -81,24 +82,34 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 .tuples()
                 .all()
             )
-            latest = (
+            latest_row = (
                 db.execute(
-                    text("SELECT * FROM fetch_runs ORDER BY started_at_ms DESC LIMIT 1")
+                    text(
+                        "SELECT * FROM fetch_runs WHERE planned_scopes>=:full "
+                        "OR NOT EXISTS (SELECT 1 FROM fetch_runs "
+                        "WHERE planned_scopes>=:full) "
+                        "ORDER BY started_at_ms DESC LIMIT 1"
+                    ),
+                    {"full": 2 * len(SCHEDULE_CINEMAS)},
                 )
                 .mappings()
                 .first()
             )
+            latest = dict(latest_row) if latest_row is not None else None
             success = db.execute(
                 text(
                     "SELECT max(r.finished_at_ms) FROM fetch_runs r "
-                    "WHERE status='complete' "
+                    "WHERE (r.planned_scopes>=:full OR NOT EXISTS "
+                    "(SELECT 1 FROM fetch_runs WHERE planned_scopes>=:full)) "
+                    "AND (status='complete' "
                     "OR (status='partial' AND r.planned_scopes=(SELECT count(*) FROM "
                     "fetch_results f WHERE f.run_id=r.id) AND EXISTS (SELECT 1 FROM "
                     "fetch_results f WHERE f.run_id=r.id AND f.outcome='accepted') "
                     "AND NOT EXISTS (SELECT 1 FROM fetch_results f WHERE f.run_id=r.id "
                     "AND NOT (f.outcome IN ('accepted','day_elapsed_retained') OR "
-                    "(f.outcome='empty_unconfirmed' AND f.previous_count=0))))"
-                )
+                    "(f.outcome='empty_unconfirmed' AND f.previous_count=0)))))"
+                ),
+                {"full": 2 * len(SCHEDULE_CINEMAS)},
             ).scalar()
             scopes = (
                 []
@@ -118,6 +129,61 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     ).mappings()
                 ]
             )
+            if latest and latest["status"] == "partial" and latest["finished_at_ms"]:
+                for scope in scopes:
+                    if scope["outcome"] in {"accepted", "day_elapsed_retained"} or (
+                        scope["outcome"] == "empty_unconfirmed"
+                        and scope["previous_count"] == 0
+                    ):
+                        continue
+                    repair = (
+                        db.execute(
+                            text(
+                                "SELECT r.id,r.finished_at_ms,f.count "
+                                "FROM fetch_results f "
+                                "JOIN fetch_runs r ON r.id=f.run_id "
+                                "WHERE f.cinema_id=:cinema AND f.target_date=:day "
+                                "AND f.outcome='accepted' AND r.status='complete' "
+                                "AND r.snapshot_id IS NOT NULL "
+                                "AND r.finished_at_ms>=:finished "
+                                "AND f.observed_at_ms>=:finished "
+                                "ORDER BY r.finished_at_ms DESC LIMIT 1"
+                            ),
+                            {
+                                "cinema": scope["cinema_id"],
+                                "day": scope["target_date"],
+                                "finished": latest["finished_at_ms"],
+                            },
+                        )
+                        .mappings()
+                        .first()
+                    )
+                    if repair:
+                        scope.update(
+                            original_outcome=scope["outcome"],
+                            outcome="accepted",
+                            count=repair["count"],
+                            repaired_at_ms=repair["finished_at_ms"],
+                            repair_run_id=repair["id"],
+                        )
+                if (
+                    len(scopes) == latest["planned_scopes"]
+                    and all(
+                        s["outcome"] in {"accepted", "day_elapsed_retained"}
+                        or (
+                            s["outcome"] == "empty_unconfirmed"
+                            and s["previous_count"] == 0
+                        )
+                        for s in scopes
+                    )
+                    and any(s["outcome"] == "accepted" for s in scopes)
+                ):
+                    latest.update(
+                        status="complete_after_repair", original_status="partial"
+                    )
+                    # Keep the original cohort age; a targeted repair cannot
+                    # make the other cinema/date observations younger.
+                    success = max(success or 0, latest["finished_at_ms"])
             # Window by due time; diagnostics/future jobs never inflate coverage.
             jobs = [
                 dict(row)
@@ -308,9 +374,16 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     backup = backup_health(path.parent / "backups", now)
     disk = shutil.disk_usage(path.parent)
     backup_files = candidates(path.parent / "backups")
+    archives = [
+        p
+        for p in (path.parent / "backups").glob("backup-*.sqlite3.gz")
+        if p.is_file() and not p.is_symlink()
+    ]
     storage = {
         "database_bytes": path.stat().st_size,
-        "backup_bytes": sum(p.stat().st_size for p in backup_files),
+        "backup_bytes": sum(p.stat().st_size for p in [*backup_files, *archives]),
+        "rollback_archive_bytes": sum(p.stat().st_size for p in archives),
+        "rollback_archives": len(archives),
         "backup_files": len(backup_files),
         "disk_free_bytes": disk.free,
         "disk_total_bytes": disk.total,
@@ -337,7 +410,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         issues.append("disk_space_low")
     if storage["database_bytes"] >= 256 * 1024**2:
         issues.append("database_size_warning")
-    if storage["backup_bytes"] > 2 * 1024**3:
+    # Eleven managed copies plus three recent rollback DBs at the256MiB DB guard.
+    if storage["backup_bytes"] > 4 * 1024**3:
         issues.append("backup_storage_budget")
     if heartbeat and (
         heartbeat["outcome"] != "acknowledged"
@@ -374,7 +448,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     )
     if (
         latest
-        and latest["status"] not in {"complete", "running"}
+        and latest["status"] not in {"complete", "complete_after_repair", "running"}
         and not informational_partial
     ):
         issues.append("latest_refresh_failed_or_partial")
@@ -706,7 +780,8 @@ ISSUE_HELP = {
     "its storage warning. See offsite status and last verified restore below.",
     "disk_space_low": "Free disk is below 15% or 1 GiB. Review storage totals below; "
     "do not delete the live database to free space.",
-    "backup_storage_budget": "Local backups exceed the initial 2 GiB budget. "
+    "backup_storage_budget": "Local backups and compressed rollback archives "
+    "exceed the 4 GiB budget. "
     "Review manual copies and retention; budget is a warning, not destructive pruning.",
     "external_heartbeat_failed_or_stale": "External heartbeat failed or is older "
     "than 25 minutes, or reported evaluator failure to Healthchecks. "
@@ -800,6 +875,7 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
     refresh = data["refresh"]
     latest = refresh.get("latest") or {}
     scopes = refresh.get("scopes", [])
+    repairs = [s for s in scopes if s.get("repaired_at_ms")]
     accepted = sum(s["outcome"] == "accepted" for s in scopes)
     elapsed = sum(s["outcome"] == "day_elapsed_retained" for s in scopes)
     lines = [
@@ -815,6 +891,17 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         "Last healthy refresh (unknown empty dates allowed): "
         + local_time(refresh.get("last_success_at_ms")),
     ]
+    if repairs:
+        lines.append(
+            f"Targeted repairs verified: {len(repairs)}. Original failed "
+            "records retained; full refresh age is not reset by these repairs."
+        )
+        for scope in repairs[:3]:
+            lines.append(
+                f"  {scope['cinema_id']} / {scope['target_date']}: "
+                f"{scope['original_outcome']} repaired at "
+                + local_time(scope["repaired_at_ms"])
+            )
     if latest.get("error_type"):
         lines.append(
             "Interruption cause: "
@@ -935,6 +1022,11 @@ def render(data: dict[str, Any]) -> str:
         lines.append(
             f"  Disk free: {storage['disk_free_bytes'] / 1024**3:.2f} / "
             f"{storage['disk_total_bytes'] / 1024**3:.2f} GiB"
+        )
+        lines.append(
+            f"  Rollback archives: {storage.get('rollback_archives', 0)} | "
+            f"{storage.get('rollback_archive_bytes', 0) / 1024**2:.2f} MiB; "
+            "local backup budget 4 GiB"
         )
     for provider in data.get("providers", []):
         lines.append(

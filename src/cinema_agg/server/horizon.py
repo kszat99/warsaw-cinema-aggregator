@@ -1,5 +1,6 @@
 """Slow future-date collection in disposable staging; short atomic live publication."""
 
+import argparse
 import asyncio
 import importlib
 import json
@@ -82,7 +83,9 @@ def publish_horizon(
     finally:
         reader.dispose()
     rows = [
-        LegacyScreening.model_validate(r.model_dump(include=set(LegacyScreening.model_fields)))
+        LegacyScreening.model_validate(
+            r.model_dump(include=set(LegacyScreening.model_fields))
+        )
         for r in baseline.screenings
     ]
     grouped: dict[tuple[str, date], list[LegacyScreening]] = {}
@@ -166,16 +169,92 @@ def publish_horizon(
     }
 
 
+async def retry_failed_scopes(path: Path) -> dict[str, Any]:
+    """Repair failed dates only; never rerun all276scopes to fix one transport error."""
+    from .collector import fetch_with_retry
+    from .contracts import utc_datetime, utc_milliseconds
+
+    state = horizon_health(path, now_ms())
+    if state.get("status") != "partial":
+        return {"repaired_scopes": 0, "status": state.get("status")}
+    issues = state.get("scope_issues", [])
+    eligible = [
+        s for s in issues if s["outcome"] in {"fetch_error", "timeout", "http_error"}
+    ]
+    if len(eligible) > 5:
+        raise ValueError("Too many failed scopes for bounded repair")
+    repaired = 0
+    async with httpx.AsyncClient(
+        timeout=30, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}
+    ) as client:
+        fetch = make_fetch(client, database=path)
+        for issue in eligible:
+            target = date.fromisoformat(issue["target_date"])
+            today = datetime.now(WARSAW).date()
+            if not today + timedelta(days=2) <= target <= today + timedelta(days=13):
+                continue
+            fresh = await fetch_with_retry(fetch, issue["cinema_id"], target)
+            for row in fresh:
+                if not scope_matches(row, issue["cinema_id"], target):
+                    raise ValueError("Repair returned another cinema/date")
+                row.starts_at = utc_datetime(
+                    utc_milliseconds(row.starts_at, "Europe/Warsaw")
+                )
+            outcome = "accepted" if fresh else "empty_unconfirmed"
+            if not fresh and issue.get("previous_count", 0):
+                continue
+            scope = {
+                "cinema_id": issue["cinema_id"],
+                "target_date": issue["target_date"],
+                "outcome": outcome,
+                "count": len(fresh),
+                "observed_at_ms": now_ms(),
+            }
+            fcntl = importlib.import_module("fcntl")
+            with path.with_suffix(".refresh.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                result = publish_horizon(path, fresh, [scope], now_ms())
+            if result["scope_issues"]:
+                continue
+            for old in state["scopes"]:
+                if (
+                    old["cinema_id"] == scope["cinema_id"]
+                    and old["target_date"] == scope["target_date"]
+                ):
+                    old.update(scope)
+            state["scope_issues"].remove(issue)
+            state["accepted_scopes"] += result["accepted_scopes"]
+            if result["snapshot_id"]:
+                state["snapshot_id"] = result["snapshot_id"]
+            repaired += 1
+            if repaired < len(eligible):
+                await asyncio.sleep(5)
+    state["outcomes"] = dict(Counter(s["outcome"] for s in state["scopes"]))
+    state["repair_finished_at_ms"] = now_ms()
+    state["status"] = "partial" if state["scope_issues"] else "complete"
+    if state["status"] == "complete":
+        state["last_success_at_ms"] = state["repair_finished_at_ms"]
+        state["previous_problem"] = False
+    save_status(path, state)
+    return {"repaired_scopes": repaired, "status": state["status"]}
+
+
 def main() -> None:
     if sys.platform == "win32":
         raise RuntimeError("The managed horizon collector requires Linux")
     fcntl = importlib.import_module("fcntl")
     path = Settings.from_environment().database_path
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--retry-failed-scopes", action="store_true")
+    args = parser.parse_args()
     with path.with_suffix(".horizon.lock").open("a") as owner:
         try:
             fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print(json.dumps({"event": "horizon_already_running"}), flush=True)
+            return
+        if args.retry_failed_scopes:
+            print(json.dumps(asyncio.run(retry_failed_scopes(path))), flush=True)
             return
         prior = horizon_health(path, now_ms())
         started = now_ms()
@@ -239,7 +318,7 @@ def main() -> None:
                             stage,
                             list(SCHEDULE_CINEMAS),
                             future_dates(datetime.now(WARSAW).date()),
-                            make_fetch(client),
+                            make_fetch(client, database=path),
                             on_scope=progress,
                         )
 
@@ -252,7 +331,9 @@ def main() -> None:
                         reader, limit=50000, offset=0, include_public=False
                     )
                     fresh = [
-                        LegacyScreening.model_validate(r.model_dump(include=set(LegacyScreening.model_fields)))
+                        LegacyScreening.model_validate(
+                            r.model_dump(include=set(LegacyScreening.model_fields))
+                        )
                         for r in page.screenings
                     ]
                 finally:

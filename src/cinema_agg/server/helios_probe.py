@@ -1,6 +1,8 @@
 """Read-only Helios screening/occupancy endpoints. Never creates an order."""
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from time import monotonic
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -14,6 +16,42 @@ from .seat_providers import transport_details, transport_outcome
 
 CINEMA = "4ca060df-c4f2-4157-8905-bf46527aae58"
 API = "https://restapi.helios.pl/api/cinema/" + CINEMA
+_layout_cache: dict[tuple[str, int], tuple[float, frozenset[str]]] = {}
+
+
+def physical_layout(
+    get: Callable[[str], Any], details: Any, event: str
+) -> frozenset[str] | None:
+    screen_id = details.get("screenId")
+    if not screen_id:
+        return None  # Older responses: retain strict declared-capacity validation.
+    screen_id = str(UUID(screen_id))
+    key = (
+        event if details.get("isScreenSwapping") is True else screen_id,
+        details["maxOccupancy"],
+    )
+    cached = _layout_cache.get(key)
+    if cached and monotonic() - cached[0] < 6 * 3600:
+        return cached[1]
+    models = get("/screen?screeningId=" + event)
+    model = next((m for m in models if str(UUID(m["id"])) == screen_id), None)
+    if model is None:
+        raise ValueError("Screening's physical seat layout is unavailable")
+    cells = model["seats"]
+    if any(s["kind"] not in {0, 1, "0", "1"} for s in cells):
+        raise ValueError("Unknown Helios layout cell kind")
+    ids = [str(UUID(s["id"])) for s in cells if s["kind"] in {0, "0"}]
+    if (
+        len(set(ids)) != len(ids)
+        or not 0 < len(ids) <= 5000
+        or len(ids) < details["maxOccupancy"]
+    ):
+        raise ValueError("Physical seat layout disagrees with declared capacity")
+    if len(_layout_cache) >= 32:
+        _layout_cache.clear()
+    result = frozenset(ids)
+    _layout_cache[key] = (monotonic(), result)
+    return result
 
 
 async def fetch_screenings(
@@ -110,12 +148,26 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
         capacity = details["maxOccupancy"]
         if type(capacity) is not int or not 0 < capacity <= 5000:
             raise ValueError("Invalid provider capacity")
+        provider_capacity = capacity
+        phase = "seat_layout"
+        layout = physical_layout(get, details, event)
+        if layout is not None:
+            capacity = len(layout)
         phase = "occupancy"
         occupancy = get("/screening/" + event + "/occupancy")
         occupied = occupancy["occupiedSeats"]
         locks = occupancy["lockGroups"]
         left = occupancy["seatsLeft"]
         total = occupancy["totalOccupied"]
+        nonwheel_left = occupancy.get("seatsLeftExcludingWheelchair")
+        result["diagnostics"] = dict(
+            phase=phase,
+            provider_max_occupancy=provider_capacity,
+            provider_seats_left=left,
+            provider_occupied=total,
+            provider_seats_left_excluding_wheelchair=nonwheel_left,
+            occupied_id_count=len(occupied) if isinstance(occupied, list) else None,
+        )
         if (
             not isinstance(occupied, list)
             or not isinstance(locks, list)
@@ -124,14 +176,26 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
             or len(set(occupied)) != len(occupied)
             or total != len(occupied)
             or not 0 <= left <= capacity
-            or left + total != capacity
         ):
             raise ValueError("Provider occupancy counters disagree")
         occupied_ids = {str(UUID(x)) for x in occupied}
         locked_ids = {str(UUID(x)) for group in locks for x in group["lockedSeats"]}
         unavailable = len(occupied_ids | locked_ids)
+        if layout is not None and not (occupied_ids | locked_ids) <= layout:
+            _layout_cache.clear()
+            raise ValueError(
+                "Occupancy references seats absent from the physical layout"
+            )
         if unavailable > capacity:
             raise ValueError("Occupied/blocked seats exceed capacity")
+        if layout is None:
+            consistent = left + total == capacity
+        else:
+            # Counters may include some/all lock groups. All such places must
+            # be identified in the verified layout; never infer extra capacity.
+            consistent = capacity - unavailable <= left <= capacity - total
+        if not consistent:
+            raise ValueError("Provider occupancy counters disagree")
         result.update(
             outcome="success",
             available=capacity - unavailable,
@@ -142,6 +206,11 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
                 count_source="helios_screening_occupancy",
                 provider_occupied=total,
                 provider_seats_left=left,
+                provider_max_occupancy=provider_capacity,
+                provider_seats_left_excluding_wheelchair=nonwheel_left,
+                layout_capacity_adjustment=capacity - provider_capacity,
+                layout_verified=layout is not None,
+                layout_screen_id=details.get("screenId"),
                 blocked_not_occupied=len(locked_ids - occupied_ids),
                 advertised_sale_time_to=details.get("saleTimeTo"),
             ),
@@ -149,6 +218,19 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
         result["outcome"] = "blocked" if code in {403, 429} else "upstream_error"
+        if code == 400:
+            try:
+                message = exc.response.json()["error"]["message"]
+                if isinstance(message, str) and message.startswith(
+                    "Krótkie prace utrzymaniowe."
+                ):
+                    result["diagnostics"] = dict(
+                        reason="Helios reports temporary maintenance",
+                        provider_maintenance=True,
+                        provider_message=message[:500],
+                    )
+            except (ValueError, KeyError, TypeError):
+                pass
         if code in {403, 429}:
             retry = exc.response.headers.get("Retry-After", "")
             result["cooldown_ms"] = max(
@@ -162,7 +244,12 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
         result["outcome"] = transport_outcome(exc)
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         result.update(
-            outcome="invalid_data", diagnostics=dict(phase=phase, reason=str(exc)[:200])
+            outcome="invalid_data",
+            diagnostics={
+                **result.get("diagnostics", {}),
+                "phase": phase,
+                "reason": str(exc)[:200],
+            },
         )
     finally:
         if response is not None and result.get("outcome") != "success":

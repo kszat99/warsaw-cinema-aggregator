@@ -100,7 +100,7 @@ def test_targeted_verification_fetches_single_scope_and_respects_spacing(engine,
     async def fetch(cinema,day):
         calls.append((cinema,day))
         return [fresh()]
-    monkeypatch.setattr(collector,'make_fetch',lambda client:fetch)
+    monkeypatch.setattr(collector,'make_fetch',lambda client,**kwargs:fetch)
     monkeypatch.setattr(collector,'now_ms',lambda:NOW+2000)
     monkeypatch.setattr(schedule_changes,'importlib',SimpleNamespace(
         import_module=lambda name:SimpleNamespace(flock=lambda *args:None,LOCK_EX=1,LOCK_NB=2)))

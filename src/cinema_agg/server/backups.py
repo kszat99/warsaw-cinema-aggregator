@@ -1,7 +1,10 @@
 """Validated backups with managed retention; manual copies are protected."""
 
 import argparse
+import gzip
+import hashlib
 import json
+import os
 import re
 import sqlite3
 from contextlib import closing
@@ -55,6 +58,43 @@ def retention(folder: Path) -> tuple[list[Path], list[Path]]:
     return keep, [p for _, p in managed if p not in keep]
 
 
+def archive_old_rollbacks(folder: Path, keep: int = 3) -> dict[str, int]:
+    """Lossless opt-in archive; retain newest rollback copies in their original form."""
+    files = sorted(
+        (p for p in candidates(folder) if p.name.startswith("backup-")),
+        key=lambda p: p.stat().st_mtime_ns,
+        reverse=True,
+    )
+    archived = saved = 0
+    for source in files[keep:]:
+        target = source.with_suffix(source.suffix + ".gz")
+        temporary = target.with_suffix(target.suffix + ".partial")
+        if target.exists() or temporary.exists():
+            raise RuntimeError("Archive already exists; verify it before proceeding")
+        try:
+            with source.open("rb") as handle:
+                original = hashlib.file_digest(handle, "sha256").digest()
+            with temporary.open("xb") as raw:
+                with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=6) as output:
+                    with source.open("rb") as handle:
+                        while block := handle.read(1024 * 1024):
+                            output.write(block)
+            with gzip.open(temporary, "rb") as handle:
+                if hashlib.file_digest(handle, "sha256").digest() != original:
+                    raise RuntimeError("Rollback archive verification failed")
+            temporary.chmod(0o600)
+            if hasattr(os, "chown"):
+                info = source.stat()
+                os.chown(temporary, info.st_uid, info.st_gid)
+            temporary.rename(target)
+            saved += source.stat().st_size - target.stat().st_size
+            source.unlink()  # Only after full uncompressed checksum matches.
+            archived += 1
+        finally:
+            temporary.unlink(missing_ok=True)
+    return {"archived_rollback_copies": archived, "bytes_saved": saved}
+
+
 def backup(database: Path, folder: Path) -> dict[str, object]:
     folder.mkdir(parents=True, exist_ok=True)
     name = datetime.now(UTC).strftime("managed-backup-%Y%m%dT%H%M%S%f.sqlite3")
@@ -72,6 +112,10 @@ def backup(database: Path, folder: Path) -> dict[str, object]:
                 if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                     raise RuntimeError("Backup validation failed")
                 dst.execute("SELECT id FROM seat_observations LIMIT 0")
+        temporary.chmod(0o600)
+        if getattr(os, "geteuid", lambda: -1)() == 0 and hasattr(os, "chown"):
+            info = database.stat()
+            os.chown(temporary, info.st_uid, info.st_gid)
         temporary.rename(target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -89,9 +133,13 @@ def backup(database: Path, folder: Path) -> dict[str, object]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path)
+    parser.add_argument("--archive-old-rollback-copies", action="store_true")
     args = parser.parse_args()
     path = args.database or Settings.from_environment().database_path
-    print(json.dumps(backup(path, path.parent / "backups")))
+    result = backup(path, path.parent / "backups")
+    if args.archive_old_rollback_copies:
+        result.update(archive_old_rollbacks(path.parent / "backups"))
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

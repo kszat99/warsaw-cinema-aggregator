@@ -328,7 +328,7 @@ def test_atlantic_plans_independent_provider_and_start_checks(engine):
         )
 
 
-def test_kultura_plans_deduplicated_cutoff_experiment(engine):
+def test_kultura_plans_deduplicated_prestart_check(engine):
     with engine.begin() as db:
         db.execute(
             text(
@@ -340,7 +340,7 @@ def test_kultura_plans_deduplicated_cutoff_experiment(engine):
     with engine.connect() as db:
         assert set(
             db.execute(text("SELECT offset_minutes FROM seat_jobs")).scalars()
-        ) == {-5, 0, 5}
+        ) == {-5}
         assert (
             db.execute(text("SELECT DISTINCT provider FROM seat_jobs")).scalar_one()
             == "msi_kultura"

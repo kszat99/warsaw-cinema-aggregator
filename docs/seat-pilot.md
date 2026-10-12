@@ -707,3 +707,21 @@ See [the deployment and reliability runbook](reliability-update.md) for the
 oneshot-safe updater, notification queue semantics, Cinema City serial pacing,
 health-query indexes and verified external-ticketing exclusions. These changes
 preserve observations and the existing public-site fetch workflow.
+
+
+## October 12 collection safeguards
+
+Multikino booking times override stale repertoire times only after matched event,
+venue and date validation for previously flagged sessions. Schedule transport
+failures receive one bounded retry. Exact-scope published repairs can resolve a
+partial full refresh without resetting its cohort age or erasing raw failures.
+
+Kultura routine collection ends at T−5. Only verified late session-expiry cases
+with a timely pre-start success are retired under policy. Helios counts verified
+physical seats, including permanent blocks; unavailable does not mean purchased.
+Room layouts are cached for six hours. Historical capacity corrections retain
+original values in observation diagnostics.
+
+Nightly backups retain three raw rollback originals and SHA256-verified gzip
+archives of older copies. The 4 GiB budget includes archives. See
+[October 12 incident evidence](incident-2026-10-12-collection.md).
