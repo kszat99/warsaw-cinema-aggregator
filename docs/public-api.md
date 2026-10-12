@@ -127,7 +127,8 @@ boundaries handle daylight-saving changes.
 Each cinema/date has `stored_screenings`, `verification`,
 `published_fetch_outcome` and `attempted_at`:
 
-- `verified`: accepted fetch result attached to this exact publication.
+- `verified`: accepted fetch evidence for this exact scope, either freshly published
+  or inherited after an exact row fingerprint match.
 - `elapsed_retained`: elapsed day retained rather than freshly fetched.
 - `retained`: rows survived a rejected/failed scope in this publication.
 - `stored_unverified`: rows exist, but this publication lacks scope evidence.
@@ -135,10 +136,24 @@ Each cinema/date has `stored_screenings`, `verification`,
 
 Zero rows **do not establish an empty repertoire**. These are publication
 provenance fields, not the current service-health report. Unpublished attempts
-and later failures cannot change a pinned publication's verification. Current
-horizon fetch results live in a separate status file, not the main database;
-future dates (and rebased publications) can therefore be `stored_unverified`.
-Persisting/inheriting snapshot-scoped horizon evidence is a remaining task.
+and later failures cannot change a pinned publication's verification. New horizon attempts and publication evidence are durable in SQLite. The status
+file remains an operational progress report. Older horizon data without durable
+evidence remains `stored_unverified` until a normal refresh verifies it.
+
+Additional scope fields:
+
+- `last_verified_at`: timestamp of the accepted source fetch, when known. It does
+  not advance just because unchanged rows were republished.
+- `verified_source_snapshot_id`: publication that originally accepted the rows.
+  This provenance survives expiry of its full snapshot body.
+- `verified_source_kind`: `regular` or `horizon`, when established.
+- `verification_inherited`: the verified source differs from the requested snapshot.
+
+Inheritance compares a multiset fingerprint of all stored source fields, including
+scrape timestamps, with snapshot ID and row ordinal excluded. Matching titles or
+counts alone are insufficient. A retained failed scope keeps the previous verified
+source while reporting its new published failure outcome. Empty responses remain
+unconfirmed; no generic empty repertoire or sales-closure inference is made.
 
 `GET /api/v1/screenings/{id}` accepts the `snapshot_id:ordinal` ID from a list
 row and returns the same envelope with one screening, stored metadata and live

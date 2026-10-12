@@ -1,7 +1,7 @@
 """Bounded catalog/date reads; row counts never imply successful collection."""
 
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
@@ -49,6 +49,10 @@ class ScopeView(BaseModel):
     ]
     published_fetch_outcome: str | None = None
     attempted_at: datetime | None = None
+    last_verified_at: datetime | None = None
+    verified_source_snapshot_id: str | None = None
+    verified_source_kind: Literal["regular", "horizon"] | None = None
+    verification_inherited: bool = False
 
 
 class DateView(BaseModel):
@@ -138,6 +142,13 @@ def date_catalog(
             evidence = {
                 (str(r["cinema_id"]), str(r["target_date"])): dict(r) for r in results
             }
+            durable = connection.execute(
+                text("SELECT * FROM snapshot_scope_evidence WHERE snapshot_id=:id"),
+                {"id": snapshot["id"]},
+            ).mappings()
+            evidence.update(
+                {(str(r["cinema_id"]), str(r["target_date"])): dict(r) for r in durable}
+            )
     dates = []
     for index in range(days):
         day = start + timedelta(days=index)
@@ -166,8 +177,25 @@ def date_catalog(
                     verification=verification,
                     published_fetch_outcome=outcome,
                     attempted_at=utc_datetime(int(str(result["observed_at_ms"])))
+                    if result and result["observed_at_ms"] is not None
+                    else None,
+                    last_verified_at=utc_datetime(int(str(result["verified_at_ms"])))
+                    if result and result.get("verified_at_ms") is not None
+                    else None,
+                    verified_source_snapshot_id=str(result["source_snapshot_id"])
+                    if result and result.get("source_snapshot_id")
+                    else None,
+                    verified_source_kind=cast(
+                        Literal["regular", "horizon"] | None, result.get("source_kind")
+                    )
                     if result
                     else None,
+                    verification_inherited=bool(
+                        result
+                        and result.get("source_snapshot_id")
+                        and snapshot
+                        and result["source_snapshot_id"] != snapshot["id"]
+                    ),
                 )
             )
         dates.append(

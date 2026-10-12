@@ -53,8 +53,9 @@ absence does not establish cancellation, sold-out status or ticket-sales cutoff.
 History queries must use durable screening records rather than expired snapshot
 ordinals. Incident URL lookups now union retained snapshot rows with durable history.
 Import headers, hashes, fetch results and enrichment run references remain intact.
-The separate horizon ledger has not yet been migrated into SQLite; this remains
-the next API verification milestone, not an assertion of verified date coverage.
+Schema 0017 now preserves publication/cinema/date evidence and new horizon
+attempts in SQLite. Old horizon JSON is not retroactively treated as proof; see
+[publication verification](publication-verification.md).
 
 ## Safe rollout
 
@@ -108,7 +109,8 @@ the write lock. Partial progress remains valid and resumes on the next invocatio
 No network calls or cloud backup requests occur in cleanup. Deployment's existing
 updater now also waits for retention operations and stops/restores their timer.
 
-Daily timer: 01:15 UTC with up to two minutes jitter (03:15 CEST / 02:15 CET).
+Daily timer: 00:50 UTC with up to two minutes jitter (02:50 CEST / 01:50 CET).
+Moved from 01:15 UTC to avoid simultaneous horizon work.
 Inspect `sudo journalctl -u cinema-snapshot-retention -n 20 --no-pager` for detailed
 counts. `sudo cinema-pilot-health` shows the last maintenance attempt; failed or
 more-than-27-hour-old attempts raise snapshot_retention_attention through the

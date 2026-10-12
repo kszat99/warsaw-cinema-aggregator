@@ -321,6 +321,18 @@ async def collect(
             if prepared is not None:
                 stored = store_prepared_snapshot(connection, prepared)
                 snapshot_id = stored["snapshot_id"]
+                from .publication_evidence import publish
+
+                results = [
+                    dict(r)
+                    for r in connection.execute(
+                        text("SELECT * FROM fetch_results WHERE run_id=:id"),
+                        {"id": run_id},
+                    ).mappings()
+                ]
+                publish(
+                    connection, str(snapshot_id), prepared.scopes, results, "regular"
+                )
                 from .schedule_changes import reconcile
 
                 reconcile(connection, run_id, str(snapshot_id), now_ms())

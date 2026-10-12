@@ -6,6 +6,32 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 12 — durable publication evidence deployed
+
+Schema 0017 persists exact publication/cinema/Warsaw-date verification and new
+horizon attempt history. Fingerprint-matched rebases inherit original acceptance
+and timestamps; failed/quarantined scopes retain prior proof without claiming a
+fresh success. Source import headers survive body expiry. API date scopes expose
+last_verified_at, verified_source_snapshot_id, verified_source_kind and
+verification_inherited. Empty responses remain unconfirmed; no request fetches
+upstream or writes the database.
+
+Published regular evidence was safely backfilled; the mutable old horizon JSON
+was not treated as proof. 452 tests, strict types/lint, source secret scan and clean wheel check passed.
+Copy verification: 44 publications, 2,941 evidence rows,
+zero count mismatches, historical table counts/latest screenings/all 238 incidents
+unchanged, integrity/FK passed. Guarded deployment at 16:38:34 CEST took 13.04s.
+Live: 90 assets match, readiness/date API 200, date request 0.078s, worker active,
+no notification backlog/delivery failures or new service issues. Current date
+catalog: 46 verified scopes, 173 stored_unverified future scopes, 103 unverified
+empty/absent scopes. Next normal horizon run will produce new future-date proof;
+no need to wait 14 days or refetch the entire horizon manually. Retention timer
+moved to 00:50 UTC to avoid the 01:15 UTC horizon start.
+
+See docs/publication-verification.md and docs/public-api.md. Next implementation:
+complete movie grouping across API pagination, followed by mobile website
+integration and public HTTPS. Existing GitHub site remains unchanged.
+
 ### October 12 — snapshot retention deployed
 
 Schema 0016 stores content-addressed source revisions and historical film links,

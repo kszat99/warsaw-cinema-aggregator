@@ -2,7 +2,7 @@
 Description=Daily bounded schedule snapshot retention
 
 [Timer]
-OnCalendar=*-*-* 01:15:00 UTC
+OnCalendar=*-*-* 00:50:00 UTC
 RandomizedDelaySec=120
 Persistent=true
 Unit=cinema-snapshot-retention.service

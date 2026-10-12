@@ -24,6 +24,7 @@ from .contracts import LegacyScreening, LegacySnapshot
 from .database import database_engine, migrate
 from .importer import prepare_snapshot, store_prepared_snapshot
 from .repository import screenings_page
+from .publication_evidence import horizon_attempts, publish
 from .schedule_sources import SCHEDULE_CINEMAS
 from .settings import Settings
 
@@ -94,13 +95,20 @@ def publish_horizon(
         grouped.setdefault((row.cinema_id, day), []).append(row)
     accepted = 0
     issues = []
+    evidence = []
+    protected_attempts = []
     for scope in scopes:
         venue = scope["cinema_id"]
         day = date.fromisoformat(scope["target_date"])
         if not first <= day <= last:
+            protected_attempts.append(
+                {**scope, "outcome": "rollover_protected", "previous_count": 0}
+            )
             continue  # Midnight rollover never overwrites live today/tomorrow.
         previous = [r for r in rows if scope_matches(r, venue, day)]
         incoming = grouped.get((venue, day), [])
+        current = {**scope, "previous_count": len(previous)}
+        evidence.append(current)
         if scope["outcome"] != "accepted":
             if scope["outcome"] != "empty_unconfirmed" or previous:
                 issues.append(
@@ -112,12 +120,21 @@ def publish_horizon(
                     }
                 )
             continue
-        if not incoming or len(incoming) * 2 < len(previous):
+        if (
+            not incoming
+            or len(incoming) * 2 < len(previous)
+            or len(incoming) != scope["count"]
+        ):
+            current["outcome"] = (
+                "count_drop_quarantined"
+                if len(incoming) == scope["count"]
+                else "staging_count_mismatch"
+            )
             issues.append(
                 {
                     "cinema_id": venue,
                     "target_date": str(day),
-                    "outcome": "count_drop_quarantined",
+                    "outcome": current["outcome"],
                     "previous_count": len(previous),
                     "count": len(incoming),
                 }
@@ -127,6 +144,12 @@ def publish_horizon(
         rows.extend(incoming)
         accepted += 1
     if not accepted:
+        writer = database_engine(path, readonly=False)
+        try:
+            with writer.begin() as db:
+                horizon_attempts(db, [*evidence, *protected_attempts], None)
+        finally:
+            writer.dispose()
         return {"accepted_scopes": 0, "scope_issues": issues, "snapshot_id": None}
     # Old snapshots/jobs retain history; bound the current browsing snapshot only.
     rows = [
@@ -152,6 +175,16 @@ def publish_horizon(
                             "Live schedule changed before horizon publication"
                         )
                     stored = store_prepared_snapshot(db, prepared)
+                    publish(
+                        db,
+                        str(stored["snapshot_id"]),
+                        prepared.scopes,
+                        evidence,
+                        "horizon",
+                    )
+                    horizon_attempts(
+                        db, [*evidence, *protected_attempts], str(stored["snapshot_id"])
+                    )
                 break
             except OperationalError as exc:
                 code = getattr(exc.orig, "sqlite_errorcode", None)

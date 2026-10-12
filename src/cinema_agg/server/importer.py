@@ -11,6 +11,7 @@ from sqlalchemy import Connection, text
 
 from .contracts import LegacySnapshot, utc_milliseconds
 from .database import database_engine, require_schema
+from .publication_evidence import ScopeManifest, inherit, manifest
 
 MAX_SOURCE_BYTES = 50 * 1024 * 1024
 
@@ -42,6 +43,7 @@ class PreparedSnapshot:
     generated: int
     source_timezone: str
     rows: list[dict[str, object]]
+    scopes: ScopeManifest
 
 
 def prepare_snapshot(
@@ -62,7 +64,9 @@ def prepare_snapshot(
             tags=json.dumps(screening.tags, ensure_ascii=True),
         )
         rows.append(row)
-    return PreparedSnapshot(source_hash, snapshot_id, generated, source_timezone, rows)
+    return PreparedSnapshot(
+        source_hash, snapshot_id, generated, source_timezone, rows, manifest(rows)
+    )
 
 
 def store_snapshot(
@@ -93,6 +97,9 @@ def store_prepared_snapshot(
             "snapshot_id": snapshot_id,
             "rows": len(rows),
         }
+    baseline = connection.execute(
+        text("SELECT id FROM imports ORDER BY generated_at_ms DESC LIMIT 1")
+    ).scalar_one_or_none()
     latest = connection.execute(
         text("SELECT max(generated_at_ms) FROM imports")
     ).scalar()
@@ -127,4 +134,5 @@ def store_prepared_snapshot(
         ),
         rows,
     )
+    inherit(connection, snapshot_id, baseline, prepared.scopes)
     return {"status": "imported", "snapshot_id": snapshot_id, "rows": len(rows)}
