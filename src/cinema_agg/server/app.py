@@ -17,6 +17,7 @@ from .catalog import CinemaCatalog, DateCatalog, cinema_catalog, date_catalog
 from .contracts import ScreeningPage
 from .database import SchemaUnavailable, database_engine, require_schema
 from .logging import logger
+from .movie_groups import GroupingChanged, GroupingTooLarge, MoviePage, movies_page
 from .repository import SnapshotNotFound, screenings_page
 from .settings import Settings
 
@@ -164,6 +165,53 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except SnapshotNotFound:
             raise HTTPException(status_code=404, detail="Snapshot not found") from None
+        except (SQLAlchemyError, SchemaUnavailable) as exc:
+            raise unavailable(exc, request) from None
+
+    @app.get("/api/v1/movies", response_model=MoviePage)
+    def movies(
+        request: Request,
+        limit: int = Query(default=10, ge=1, le=50),
+        offset: int = Query(default=0, ge=0, le=10000),
+        cinema_id: str | None = Query(default=None, min_length=1, max_length=100),
+        snapshot_id: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
+        grouping_revision: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
+        date: Annotated[CalendarDate | None, Query()] = None,
+        cinema_ids: Annotated[list[str] | None, Query(max_length=23)] = None,
+        q: str | None = Query(default=None, min_length=1, max_length=200),
+    ) -> MoviePage:
+        if offset and (snapshot_id is None or grouping_revision is None):
+            raise HTTPException(
+                status_code=422,
+                detail="Pass snapshot_id and grouping_revision for subsequent movie pages",
+            )
+        try:
+            return movies_page(
+                engine,
+                limit=limit,
+                offset=offset,
+                cinema_id=cinema_id,
+                snapshot_id=snapshot_id,
+                grouping_revision=grouping_revision,
+                target_date=date,
+                cinema_ids=cinema_ids,
+                q=q,
+            )
+        except SnapshotNotFound:
+            raise HTTPException(status_code=404, detail="Snapshot not found") from None
+        except OverflowError:
+            raise HTTPException(
+                status_code=422, detail="Date exceeds supported calendar"
+            ) from None
+        except GroupingChanged:
+            raise HTTPException(
+                status_code=409, detail="Movie grouping changed; restart pagination"
+            ) from None
+        except GroupingTooLarge:
+            raise HTTPException(
+                status_code=422,
+                detail="Complete movie grouping exceeds supported response size",
+            ) from None
         except (SQLAlchemyError, SchemaUnavailable) as exc:
             raise unavailable(exc, request) from None
 

@@ -6,6 +6,37 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 12 — complete movie grouping
+
+Added read-only GET /api/v1/movies: pagination counts movie/version groups and
+includes all matching screenings. Ukrainian versions remain separate, sharing
+underlying film metadata where identity is established. Verified identities and
+consistent provider title/director or year anchors merge presentation variants;
+conflicts stay separate. Uncertain entries remain within their venue. Raw titles,
+language/tags, booking links and observations remain on screenings. Provider cut
+runtimes are not copied into a shared film runtime. Poster cleanup has a precise
+suffix boundary so Aqua/Joshua are not mistaken for UA markers.
+
+Subsequent pages require snapshot_id plus grouping_revision. Enrichment membership
+changes return 409/restart; expired bodies return 404. Complete groups are never
+silently truncated. Source index bounded at 10,000 rows, returned page at 5,000
+screenings, group limit 50. No schema migration/provider requests/database writes.
+467 tests include a lock-free matching regression; strict types/lint, source scan
+and clean wheel check passed. Production
+copy: all 2,894 rows represented exactly once across 251 groups (247 standard,
+four Ukrainian); test DB unchanged. Digger 255 standard/19 Ukrainian; Avengers
+extended variants 44 screenings under one film. See docs/movie-grouping.md and
+docs/public-api.md. Deployment uses the guarded updater; no quiet-window override. Live cold reads
+exposed the old 25% CPU quota; matching now runs outside read transactions and
+the API is budgeted one core (100%) of the existing two-core VPS.
+Final guarded deployment 18:33:25 CEST in 9.75s; 91 matching assets, grouped API
+2.347s unfiltered / 1.161s selected date, pinned next page verified, worker healthy
+and no notification backlog or new service issue. Schema remains 0017.
+
+Next: response caching/load verification before public API exposure and mobile
+website integration. Larger grouped reads need measured capacity safeguards;
+copy timings are not public-load guarantees. Existing GitHub site unchanged.
+
 ### October 12 — durable publication evidence deployed
 
 Schema 0017 persists exact publication/cinema/Warsaw-date verification and new

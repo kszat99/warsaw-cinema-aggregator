@@ -30,7 +30,7 @@ def safe_image(value):
     return value
 
 
-def title_key(value):
+def title_key(value: str) -> str:
     value = unicodedata.normalize("NFKD", value.casefold())
     return " ".join(re.findall(r"\w+", "".join(c for c in value if not unicodedata.combining(c))))
 
@@ -135,14 +135,14 @@ class PosterService:
         return decision
 
 
-def film_title(title):
+def film_title(title: str) -> str:
     """Strip known exhibition labels, preserving substantive title/subtitle words."""
     title = html.unescape(title)
     title = re.sub(r"\s*[-–]\s*wersja rozszerzona(?:\s+Infinity Vision)?\s*$", "", title, flags=re.I)
     title = re.sub(r"\s*\[(?:english friendly|pokaz z prelekcją)\]\s*$", "", title, flags=re.I)
     title = re.sub(r"\(\s*(?:19\d{2}|20\d{2}|Kultura|Rejs|Mała Sala|Duża Sala|Sala [A-D])\s*\)", "", title, flags=re.I)
     title = re.sub(r"\s*\|\s*(?:Młode Horyzonty|DKF|Kino Seniora|Polityczny Klub Filmowy).*$", "", title, flags=re.I)
-    title = re.sub(r"(?:\s*[-–]\s*)?(?:ukraiński dubbing|dubbing|napisy|lektor|IMAX|3D|2D|UA)\s*$", "", title, flags=re.I)
+    title = re.sub(r"(?:\s+|\s*[-–]\s*)(?:ukraiński dubbing|dubbing|napisy|lektor|IMAX|3D|2D|UA)\s*$", "", title, flags=re.I)
     return title.strip()
 
 

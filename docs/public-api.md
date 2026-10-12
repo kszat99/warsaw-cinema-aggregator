@@ -179,3 +179,45 @@ not return a successful empty repertoire. Restart pagination using the latest
 snapshot when a pinned publication has expired. Import audit headers and durable
 source/film history are retained internally, but are not served by the expired
 snapshot endpoint. API retention does not remove seat observations.
+
+
+## Grouped movies
+
+GET /api/v1/movies returns complete movie/version groups, with the same date,
+cinema_id, repeated cinema_ids and literal q filters as screenings. limit defaults
+to 10 (maximum 50); offset counts movie groups, not screening rows. Each group
+contains all matching screenings, with original titles, language/tags, booking
+links, status and stored availability. total counts groups; total_screenings counts
+matching screenings across all groups. Response includes snapshot, as_of,
+collection and grouping_revision. The flat screenings endpoint is unchanged.
+
+For every subsequent page (offset > 0), pass both snapshot_id and grouping_revision
+from the first response. Expired snapshots return 404. A changed grouping revision
+returns 409: restart pagination. Pinning the schedule alone does not freeze ongoing
+film enrichment. Availability and other non-membership metadata can still change.
+
+Each group has an opaque ID, title, film metadata, poster_url, title_variants,
+screening_count, version and grouping_reason. Ukrainian markers in stored tags,
+language or recognised title suffix/phrases produce a separate ukrainian group;
+standard covers other versions, whose individual language labels remain intact.
+Ukrainian display titles retain their source wording. Script alone is not evidence
+of audio/subtitle language. Shared underlying film metadata is not duplicated on
+every screening. Provider-specific runtimes appear on individual screenings,
+not transferred to all cinemas or editions in the group.
+
+Identity rules use verified TMDB identity and compatible year/director evidence,
+then consistent stored provider title with a director or production year. An
+unenriched title attaches only to one compatible anchor across the entire pinned
+snapshot. Multiple conflicting anchors prevent that attachment. With insufficient
+identity evidence, grouping stays within the venue; provisional title-alias IDs
+alone do not establish cross-venue identity. Recognised promotional/version labels
+are cleaned with the existing poster rules; meaningful subtitles and unrecognised
+parentheses remain. Matching is exact after normalization, never fuzzy.
+
+The grouping index uses all rows of the publication so filters cannot hide
+conflicting identities. It supports up to 10,000 source rows and at most 5,000
+screenings per returned page. Oversized requests return 422 rather than truncating
+a movie group. For a large response, reduce limit or use date/cinema filters. A
+publication exceeding the source-index ceiling requires an operator capacity
+review. Invalid calendar overflow also returns 422. Requests are read-only and
+make no provider or TMDB calls.

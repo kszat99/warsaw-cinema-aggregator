@@ -23,7 +23,7 @@ ProtectHome=true
 ReadOnlyPaths=/var/lib/cinema-pilot
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 MemoryMax=256M
-CPUQuota=25%
+CPUQuota=100%
 Nice=10
 
 [Install]

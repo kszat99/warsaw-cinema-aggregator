@@ -1,8 +1,9 @@
 """Read stored snapshots only; no upstream requests or schema mutation."""
 
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -30,6 +31,10 @@ def screenings_page(
     now: int | None = None,
     include_public: bool = True,
     ordinal: int | None = None,
+    group_selection: Callable[
+        [list[dict[str, Any]], list[dict[str, Any]]], list[dict[str, Any]]
+    ]
+    | None = None,
 ) -> ScreeningPage:
     now = now if now is not None else int(datetime.now(UTC).timestamp() * 1000)
     with engine.connect() as connection, connection.begin():
@@ -175,12 +180,50 @@ def screenings_page(
                 params,
             ).mappings()
         ]
+        if group_selection is not None:
+            # Build identity aliases from the whole pinned publication, rather
+            # than letting a cinema/date filter hide a conflicting film identity.
+            all_rows = [
+                dict(r)
+                for r in connection.execute(
+                    text(
+                        "SELECT "
+                        + selection
+                        + " FROM "
+                        + joined
+                        + " WHERE s.snapshot_id=:snapshot_id ORDER BY s.starts_at_ms,s.ordinal LIMIT 10001"
+                    ),
+                    params,
+                ).mappings()
+            ]
+            matching = set(
+                connection.execute(
+                    text("SELECT s.ordinal FROM " + joined + " WHERE " + condition),
+                    params,
+                ).scalars()
+            )
+            rows = [r for r in all_rows if r["ordinal"] in matching]
         projected = {}
-        if include_public:
+        if include_public and group_selection is None:
             for first in range(0, len(rows), 200):
                 projected.update(
                     availability_batch(connection, rows[first : first + 200], now)
                 )
+    if group_selection is not None:
+        # CPU-heavy identity resolution must not keep SQLite read locks open.
+        rows = group_selection(all_rows, rows)
+        with engine.connect() as connection, connection.begin():
+            require_schema(connection)
+            if connection.execute(
+                text("SELECT 1 FROM snapshot_expirations WHERE snapshot_id=:id"),
+                {"id": snapshot["id"]},
+            ).first():
+                raise SnapshotNotFound
+            if include_public:
+                for first in range(0, len(rows), 200):
+                    projected.update(
+                        availability_batch(connection, rows[first : first + 200], now)
+                    )
     # Release the read transaction before JSON/Pydantic rendering.
     screenings = [
         ScreeningView(
