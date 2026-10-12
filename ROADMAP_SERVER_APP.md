@@ -6,6 +6,31 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 12 — API caching and bounded load checks
+
+Movie responses have a 10-second process-local cache: 64 entries/16 MiB total,
+4 MiB per entry. Fresh schema/publication/metadata validation on every hit; new
+snapshots, expiry and enrichment invalidate reuse. No errors cached; changed
+build contexts bypass storage. Original as_of and Age/X-Cinema-Cache show age.
+Identical cold requests coalesce; two builds maximum, 16 waiting requests and
+10-second admission wait. Excess load gets 503/Retry-After:1. Operational cache
+counts available at loopback /health/cache, without query/content leakage.
+
+Shadow DB unchanged; live 40-request concurrency-eight check returned all HTTP200.
+Cold shared-page median 2.029s, warm 24/24 HIT median 0.3417s, eight distinct cold
+queries queued (slowest 11.5466s). No added missed/overdue jobs; worker heartbeat
+fresh. Later 64/64 warm reads succeeded with a real job in flight; no fake writes
+or observations. A separate concurrent-writer test proves 20 commits alongside
+32 cached reads. API memory peak ~176 MiB under 256 MiB guard. 474 tests, strict
+checks, source scan and clean wheel check passed. Guarded deployment 19:02:43 CEST
+in 9.53s, 92 matching assets, schema unchanged; no extra provider or cloud calls.
+
+See docs/api-cache-load.md and docs/public-api.md. Next: mobile frontend/API
+integration prototype, preserving current site, with explicit freshness, bounded
+retry/loading states and the existing filters/booking links. Before public HTTPS
+rollout, keep operational routes private and recheck real usage capacity. Current
+load evidence is modest-burst validation, not an unlimited-traffic guarantee.
+
 ### October 12 — complete movie grouping
 
 Added read-only GET /api/v1/movies: pagination counts movie/version groups and

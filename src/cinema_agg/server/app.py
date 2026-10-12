@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Path, Query, Request
+from fastapi import FastAPI, HTTPException, Path, Query, Request, Response
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -19,6 +19,7 @@ from .database import SchemaUnavailable, database_engine, require_schema
 from .logging import logger
 from .movie_groups import GroupingChanged, GroupingTooLarge, MoviePage, movies_page
 from .repository import SnapshotNotFound, screenings_page
+from .response_cache import CacheBusy, ResponseCache, context
 from .settings import Settings
 
 
@@ -111,6 +112,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None,
     )
     app.add_middleware(RequestLogging)
+    movie_cache = ResponseCache()
+
+    @app.get("/health/cache")
+    def cache_health() -> dict[str, int | float]:
+        return movie_cache.stats()
 
     @app.get("/api/v1/cinemas", response_model=CinemaCatalog)
     def cinemas() -> CinemaCatalog:
@@ -179,24 +185,61 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         date: Annotated[CalendarDate | None, Query()] = None,
         cinema_ids: Annotated[list[str] | None, Query(max_length=23)] = None,
         q: str | None = Query(default=None, min_length=1, max_length=200),
-    ) -> MoviePage:
+    ) -> Response:
         if offset and (snapshot_id is None or grouping_revision is None):
             raise HTTPException(
                 status_code=422,
                 detail="Pass snapshot_id and grouping_revision for subsequent movie pages",
             )
         try:
-            return movies_page(
-                engine,
-                limit=limit,
-                offset=offset,
-                cinema_id=cinema_id,
-                snapshot_id=snapshot_id,
-                grouping_revision=grouping_revision,
-                target_date=date,
-                cinema_ids=cinema_ids,
-                q=q,
+            version = context(engine, snapshot_id)
+            key = (
+                version,
+                limit,
+                offset,
+                snapshot_id,
+                grouping_revision,
+                date,
+                cinema_id,
+                tuple(sorted(set(cinema_ids or []))),
+                q,
             )
+
+            def build() -> bytes:
+                return (
+                    movies_page(
+                        engine,
+                        limit=limit,
+                        offset=offset,
+                        cinema_id=cinema_id,
+                        snapshot_id=version[0],
+                        grouping_revision=grouping_revision,
+                        target_date=date,
+                        cinema_ids=cinema_ids,
+                        q=q,
+                    )
+                    .model_dump_json()
+                    .encode()
+                )
+
+            body, state, age = movie_cache.get(
+                key, build, lambda: context(engine, snapshot_id) == version
+            )
+            return Response(
+                body,
+                media_type="application/json",
+                headers={
+                    "Cache-Control": "no-store",
+                    "X-Cinema-Cache": state,
+                    "Age": str(age),
+                },
+            )
+        except CacheBusy:
+            raise HTTPException(
+                status_code=503,
+                detail="API request capacity busy; retry shortly",
+                headers={"Retry-After": "1"},
+            ) from None
         except SnapshotNotFound:
             raise HTTPException(status_code=404, detail="Snapshot not found") from None
         except OverflowError:

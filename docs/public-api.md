@@ -221,3 +221,34 @@ a movie group. For a large response, reduce limit or use date/cinema filters. A
 publication exceeding the source-index ceiling requires an operator capacity
 review. Invalid calendar overflow also returns 422. Requests are read-only and
 make no provider or TMDB calls.
+
+
+## Movie response cache and admission limits
+
+Movie responses use a process-local cache: ten-second lifetime from build start,
+64 entries, 16 MiB total serialized bytes, four MiB per entry. Larger responses
+are served uncached. Age and X-Cinema-Cache (MISS/HIT/COALESCED/BYPASS) expose
+response age and reuse; as_of remains the original response timestamp. Browsers
+receive Cache-Control: no-store so this internal policy does not introduce an
+uncontrolled browser/proxy cache. Seat freshness can lag by up to this short TTL;
+source observations already retain their own timestamps.
+
+Every request first verifies schema, retained publication and enrichment references.
+The cache key includes all filters/pagination tokens, publication ID, metadata
+reference digest and collection-run state. New publications, expiry and enrichment
+changes invalidate the relevant response. The build rechecks the context before
+storage; changed contexts and errors are not cached. A cached success cannot mask
+a missing/incompatible database. Availability writes do not invalidate every hit:
+that is the intended ten-second reuse budget. Shared film payloads are immutable
+content-addressed records; maintenance must use new payload IDs when editing them.
+
+Identical concurrent cold requests share one build. At most two cold builds run,
+with up to 16 waiting requests and at most ten seconds waiting for admission.
+Beyond capacity/deadline, the API returns 503 with Retry-After: 1. Clients should
+retry with bounded backoff; this is API admission pressure, not a cinema-provider
+seat-fetch failure. Hot responses do not wait for cold build capacity.
+
+GET /health/cache reports counts, resident bytes/entries, builders/waiters and TTL
+since process start. It includes no query strings, cache keys or cached content.
+Keep this operational route loopback-only when introducing a public proxy.
+The flat/date/detail APIs and readiness probes remain uncached.
