@@ -6,6 +6,19 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 12 — snapshot retention design
+
+Measured 86 snapshots / 199,920 schedule rows; duplicated schedule rows, indexes
+and film links account for about 166 MiB. Proposed seven-day full-snapshot
+retention with the latest and in-flight publications protected. Preserve durable
+screening revisions for every venue, including screenings without seat checks,
+plus film identity, raw seat observations and publication/run audit evidence.
+No production pruning is enabled. Incident-history readers depend on old schedule
+rows and must be adapted before removing snapshot bodies. Next: durable history
+and cinema/date publication evidence, copy-based backfill/retention verification,
+then bounded monitored daily pruning. This is a prerequisite for safe API history,
+not a replacement for the remaining API work. See docs/data-retention.md.
+
 ### October 12 — collection repairs
 
 Fixed Multikino changed-time verification and bounded booking-detail correction
