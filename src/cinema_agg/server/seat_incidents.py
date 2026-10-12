@@ -185,6 +185,8 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
         urls = connection.execute(
             text(
                 "SELECT DISTINCT booking_url FROM screenings "
+                "WHERE cinema_id=:cinema AND starts_at_ms=:start "
+                "UNION SELECT booking_url FROM screening_history "
                 "WHERE cinema_id=:cinema AND starts_at_ms=:start"
             ),
             {"cinema": incident["cinema_id"], "start": incident["starts_at_ms"]},

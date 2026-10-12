@@ -6,6 +6,29 @@ This is the working plan for a maintainable server application and an L2/support
 
 ## Resume here
 
+### October 12 — snapshot retention deployed
+
+Schema 0016 stores content-addressed source revisions and historical film links,
+with explicit publication expiry. Seven-day bodies/latest protection; each 200-row
+batch atomically preserves history and deletes duplicates. No seat history removed.
+Incident URL lookups use retained rows plus durable history; expired API snapshot
+requests return 404. Import/run/scope audit records remain. This does not yet migrate
+horizon evidence from its private ledger; that is still the next API task.
+
+442 tests, types/lint/secret scan and clean wheel installation passed. Production
+copy verification: all 238 incidents/latest API page unchanged, historical table
+counts preserved, source revision coverage intact, integrity/FK passed. Deployed
+16:21:53 CEST; first live cleanup finished 16:22:48: 35,002 duplicate rows removed
+from 42 publications, 3,204 source revisions preserved, 19.85 MiB reusable pages.
+Latest 2,894 screenings retained, API 200 and expired snapshot 404; 88 wheel assets
+match. File remains about 229.6 MiB; no live VACUUM or extra B2 calls.
+
+Daily monitored timer at 01:15 UTC. Recent verified local backup required, 30-second
+budget, pauses between transactions, deferral during refresh/enrichment. Safe
+updater includes the new retention unit. See docs/data-retention.md. Next: durable
+cinema/date publication verification, then complete API movie grouping. Keep older
+Helios capacity-basis audit as a prerequisite for numeric trend analytics.
+
 ### October 12 — snapshot retention design
 
 Measured 86 snapshots / 199,920 schedule rows; duplicated schedule rows, indexes

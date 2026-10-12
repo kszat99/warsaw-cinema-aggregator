@@ -52,6 +52,12 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     since = now - hours * 60 * MINUTE
     try:
         with engine.begin() as db:
+            retention_row = (
+                db.execute(text("SELECT * FROM retention_status WHERE id=1"))
+                .mappings()
+                .first()
+            )
+            retention = dict(retention_row) if retention_row else None
             require_schema(db)
             seat_incidents = incidents(db, now)
             worker = dict(
@@ -394,6 +400,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     horizon = horizon_health(path, now)
     films = metadata_health(path, now)
     issues = []
+    if retention and (
+        retention["status"] == "failed"
+        or now - retention["finished_at_ms"] > 27 * 60 * MINUTE
+    ):
+        issues.append("snapshot_retention_attention")
     if films["status"] not in {"not_started", "running", "complete"} or (
         films["status"] == "running" and films.get("previous_problem")
     ):
@@ -536,6 +547,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             else None,
         },
         "storage": storage,
+        "snapshot_retention": retention,
         "external_heartbeat": heartbeat,
         "raw_attempt_outcomes": raw_outcomes,
         "alert_evaluator": evaluator,
@@ -767,6 +779,7 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
+    "snapshot_retention_attention": "Snapshot cleanup failed or has not completed a maintenance attempt in 27 hours. Seat history is preserved. Check: sudo journalctl -u cinema-snapshot-retention -n 30 --no-pager",
     "database_size_warning": "Database reached the 256MiB early-warning threshold. "
     "Offsite snapshots remain allowed up to512MiB; review growth before reaching "
     "that limit. This is not a disk-full warning.",
@@ -995,6 +1008,11 @@ def render(data: dict[str, Any]) -> str:
     ]
     if not data["issues"]:
         lines.append("  No detected problems in the checks below.")
+    retention = data.get("snapshot_retention")
+    if retention:
+        lines.append(
+            f"Snapshot retention: {retention['status']} | last attempt {local_time(retention['finished_at_ms'])} | removed rows {retention['removed_rows']}"
+        )
     for issue in data["issues"]:
         lines.append(f"  [{issue}] {ISSUE_HELP[issue]}")
     if any(

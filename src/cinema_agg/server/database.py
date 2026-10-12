@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
-SCHEMA_REVISION = "0015_incident_lookup"
+SCHEMA_REVISION = "0016_snapshot_retention"
 BUSY_TIMEOUT_MS = 5000
 
 
@@ -167,6 +167,8 @@ def require_schema(connection: Connection) -> None:
     if versions != [SCHEMA_REVISION]:
         raise SchemaUnavailable("Database schema does not match this application.")
     connection.execute(text("SELECT id,payload FROM film_payloads LIMIT 0"))
+    connection.execute(text("SELECT id,payload FROM screening_history LIMIT 0"))
+    connection.execute(text("SELECT snapshot_id FROM snapshot_expirations LIMIT 0"))
     connection.execute(
         text("SELECT snapshot_id,ordinal,payload_id FROM screening_films LIMIT 0")
     )

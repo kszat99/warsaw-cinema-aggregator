@@ -22,6 +22,7 @@ UNITS = (
     "cinema-pilot-heartbeat",
     "cinema-pilot-backup",
     "cinema-offsite-backup",
+    "cinema-snapshot-retention",
 )
 BUSY_STATES = {"activating", "active", "deactivating", "reloading"}
 TABLES = (

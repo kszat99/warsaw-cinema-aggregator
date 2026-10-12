@@ -154,3 +154,13 @@ Verified provider-exclusive external sales exclude only the exact cinema, venue,
 event and start-time revision from collection. Its availability capability and
 collection state are `unsupported`, with no next scheduled check. Historical
 attempts remain inspectable; this classification does not mean sold out or recovered.
+
+
+## Snapshot retention
+
+Full publication bodies are retained for seven days, with the latest publication
+always protected. Expired snapshot IDs and their row details return 404; they do
+not return a successful empty repertoire. Restart pagination using the latest
+snapshot when a pinned publication has expired. Import audit headers and durable
+source/film history are retained internally, but are not served by the expired
+snapshot endpoint. API retention does not remove seat observations.

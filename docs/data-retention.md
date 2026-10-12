@@ -1,7 +1,7 @@
 # Database retention plan
 
-Reviewed 2026-10-12. This is the proposed implementation contract; no production
-rows have been deleted and no automatic retention job has been enabled.
+Implemented and deployed 2026-10-12 at 16:21:53 CEST, schema 0016.
+The first live cleanup finished at 16:22:48 CEST. Daily retention is enabled.
 
 ## Measured growth
 
@@ -12,14 +12,17 @@ approximately 166 MiB; seat observations occupy approximately 15 MiB before
 indexes. Recent days contain about five publications and 18,000–27,000 copied
 rows per day. These measurements are not a long-term growth forecast.
 
-## Proposed policy
+## Active policy
 
 - Keep all full publication snapshots for seven days, and always keep the latest
   publication regardless of age. Protect publications involved in running refresh,
   enrichment or verification work. Snapshot IDs remain stable while retained.
-- Preserve durable screening history before removing any full snapshot. Store
-  provider/event/start identity where supported, source identity for other venues,
-  observed revisions, first/last seen times, film identity and booking information.
+- Preserve source revisions in the same transaction that removes their duplicate
+  rows. Content hashes include cinema, start, booking URL and all stored source
+  fields except scrape timestamp/publication ordinal. These are conservative source
+  revision IDs, not globally resolved film or provider-event IDs. First/last seen
+  times describe publication appearances, not proof of fresh upstream fetches.
+  Film identities and metadata payloads are retained independently.
   Include screenings without seat collection. A changed start time must remain
   distinguishable from the old revision; do not merge by title alone.
 - Preserve numeric seat observations and their job identity. They are the raw
@@ -48,8 +51,10 @@ Durable cinema/date publication evidence must survive pruning independently of
 full snapshot rows. Keep it distinct from observations that a film disappeared:
 absence does not establish cancellation, sold-out status or ticket-sales cutoff.
 History queries must use durable screening records rather than expired snapshot
-ordinals. The current incident query also reads old schedule rows, so its history
-lookups must be migrated before those rows can be removed safely.
+ordinals. Incident URL lookups now union retained snapshot rows with durable history.
+Import headers, hashes, fetch results and enrichment run references remain intact.
+The separate horizon ledger has not yet been migrated into SQLite; this remains
+the next API verification milestone, not an assertion of verified date coverage.
 
 ## Safe rollout
 
@@ -60,7 +65,7 @@ lookups must be migrated before those rows can be removed safely.
 4. Make API and incident-history readers independent of expired snapshot bodies.
 5. Implement a bounded retention command: explicit apply, small write batches,
    lock-aware retries, and protection for running work/latest publication. Keep
-   history backfill and deletion atomic per publication so partial work is resumable.
+   history preservation and deletion atomic per 200-row batch so partial work is resumable.
 6. Verify a local backup before first live pruning. Use the normal nightly offsite
    run rather than repeated cloud checks. Report deleted rows, protected snapshots,
    reclaimed/reusable pages, elapsed time and failures in health/alerts.
@@ -78,3 +83,44 @@ counts preserved; no loss of distinct historical screening revisions; full refre
 freshness and incident classification unchanged; expired snapshot requests return
 an explicit absence, not an empty successful response; pruning is resumable and
 does not cause missed seat-check windows. Document measured before/after size.
+
+
+## Deployment evidence and operation
+
+442 tests passed; strict types, new-module lint, source secret scan and clean wheel
+installation passed. The disposable production copy removed 35,002 rows from 42
+old publications and preserved 3,204 unique source revisions. All 238 incident
+reports, latest API page and counts of seat jobs/observations, imports, fetch runs,
+fetch results, enrichment runs, films and payloads matched the baseline. Integrity
+and foreign keys passed. Film-link retention and interrupted-batch resume have
+separate regression tests; these oldest live publications predate film enrichment.
+
+Live cleanup matched the copy: 35,002 removed rows, 42 expired publications,
+3,204 source revisions and 19.85 MiB reusable pages. Latest publication retained
+2,894 rows; readiness, screening list and date catalog returned 200; an expired
+pinned snapshot returned 404. All 88 installed Python files matched the wheel.
+The database file remains about 229.6 MiB; no live VACUUM was performed.
+
+The service runs as cinema-pilot, requires a recent verified local backup, and
+uses a 30-second work budget with 200-row transactions and 50 ms pauses. Refresh
+and enrichment activity cause deferral; the latest publication is rechecked under
+the write lock. Partial progress remains valid and resumes on the next invocation.
+No network calls or cloud backup requests occur in cleanup. Deployment's existing
+updater now also waits for retention operations and stops/restores their timer.
+
+Daily timer: 01:15 UTC with up to two minutes jitter (03:15 CEST / 02:15 CET).
+Inspect `sudo journalctl -u cinema-snapshot-retention -n 20 --no-pager` for detailed
+counts. `sudo cinema-pilot-health` shows the last maintenance attempt; failed or
+more-than-27-hour-old attempts raise snapshot_retention_attention through the
+existing alert evaluator. Empty retention_status means not yet configured/run.
+An attempt timestamp represents the start of its bounded maintenance pass.
+
+Manual read-only preview:
+
+```sh
+sudo -u cinema-pilot /opt/cinema-pilot/.venv/bin/python -m cinema_agg.server.retention --database /var/lib/cinema-pilot/cinema.sqlite3
+```
+
+Retained source revisions and seat observations will still grow. Monitor their
+monthly growth separately. Large response-body retention and physical database
+compaction are intentionally separate future changes.

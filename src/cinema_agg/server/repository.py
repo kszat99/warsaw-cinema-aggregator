@@ -34,9 +34,9 @@ def screenings_page(
     now = now if now is not None else int(datetime.now(UTC).timestamp() * 1000)
     with engine.connect() as connection, connection.begin():
         require_schema(connection)
-        snapshot_query = "SELECT * FROM imports"
+        snapshot_query = "SELECT * FROM imports WHERE id NOT IN (SELECT snapshot_id FROM snapshot_expirations)"
         if snapshot_id is not None:
-            snapshot_query += " WHERE id = :snapshot_id"
+            snapshot_query += " AND id = :snapshot_id"
         snapshot_query += " ORDER BY generated_at_ms DESC LIMIT 1"
         snapshot = (
             connection.execute(
