@@ -9,6 +9,39 @@ from cinema_agg.server.multikino_probe import booking_identity, parse, probe
 START = int(datetime.fromisoformat("2026-10-02T22:10:00+02:00").timestamp() * 1000)
 
 
+@pytest.mark.parametrize("phase", ["auth", "screening", "seats"])
+def test_only_showing_details_404_requests_schedule_verification(phase):
+    def handler(request):
+        current = (
+            "auth"
+            if request.url.path.endswith("/auth/token")
+            else "seats"
+            if request.url.path.endswith("/seats")
+            else "screening"
+        )
+        if current == phase:
+            return httpx.Response(
+                404, json={"responseCode": 4, "errorMessage": "missing"}
+            )
+        return httpx.Response(
+            200,
+            json={
+                "result": dict(
+                    id=111463,
+                    venueCode="0040",
+                    showTimeWithTimeZone="2026-10-02T22:10:00+02:00",
+                )
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = probe(client, "111463", START)
+    assert result["outcome"] == (
+        "screening_missing" if phase == "screening" else "upstream_error"
+    )
+    assert result["available"] is None
+
+
 def seat(col, status=0, sofa=0, group=None):
     return dict(
         areaCategoryCode="0001",
@@ -115,7 +148,7 @@ def test_auth_error_body_not_saved():
 def test_only_configured_multikino_booking_links_accepted():
     url = "https://www.multikino.pl/rezerwacja-biletow/podsumowanie/0040/HO00002931/111463"
     assert booking_identity(url) == ("0040", "111463")
-    assert booking_identity(url.replace('0040','0013')) == ('0013','111463')
+    assert booking_identity(url.replace("0040", "0013")) == ("0013", "111463")
     for venue in ["0024", "0025", "0052"]:
         assert booking_identity(url.replace("0040", venue)) == (venue, "111463")
     with pytest.raises(ValueError):
@@ -124,11 +157,20 @@ def test_only_configured_multikino_booking_links_accepted():
 
 def test_zlote_tarasy_metadata_must_match_requested_venue():
     def handler(request):
-        if request.url.path.endswith('/auth/token'):
-            return httpx.Response(200,json={})
-        assert '/0013/' in request.url.path
-        return httpx.Response(200,json={'result':dict(id=111463,venueCode='0040',
-            showTimeWithTimeZone='2026-10-02T22:10:00+02:00')})
+        if request.url.path.endswith("/auth/token"):
+            return httpx.Response(200, json={})
+        assert "/0013/" in request.url.path
+        return httpx.Response(
+            200,
+            json={
+                "result": dict(
+                    id=111463,
+                    venueCode="0040",
+                    showTimeWithTimeZone="2026-10-02T22:10:00+02:00",
+                )
+            },
+        )
+
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        result=probe(client,'111463',START,cinema='0013')
-    assert result['outcome']=='invalid_data'
+        result = probe(client, "111463", START, cinema="0013")
+    assert result["outcome"] == "invalid_data"

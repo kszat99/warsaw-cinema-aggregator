@@ -13,6 +13,7 @@ from .screening_history import preserve
 from .settings import Settings
 
 DAY = 86_400_000
+KEEP_DAYS = 2
 BATCH = 200
 
 
@@ -36,7 +37,7 @@ def candidates(db: Connection, now: int) -> list[str]:
                 "AND EXISTS (SELECT 1 FROM screenings WHERE snapshot_id=imports.id) "
                 "ORDER BY generated_at_ms"
             ),
-            {"cutoff": now - 7 * DAY},
+            {"cutoff": now - KEEP_DAYS * DAY},
         ).scalars()
     )
 
@@ -55,7 +56,7 @@ def run(
                 "(SELECT id FROM imports WHERE generated_at_ms<:cutoff AND "
                 "id!=(SELECT id FROM imports ORDER BY generated_at_ms DESC LIMIT 1))"
             ),
-            {"cutoff": now - 7 * DAY},
+            {"cutoff": now - KEEP_DAYS * DAY},
         ).scalar_one()
     result: dict[str, Any] = dict(
         status="dry_run",

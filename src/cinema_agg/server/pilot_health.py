@@ -385,9 +385,18 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         for p in (path.parent / "backups").glob("backup-*.sqlite3.gz")
         if p.is_file() and not p.is_symlink()
     ]
+    managed_archives = [
+        p
+        for p in (path.parent / "backups").glob("managed-backup-*.sqlite3.gz")
+        if p.is_file() and not p.is_symlink()
+    ]
     storage = {
         "database_bytes": path.stat().st_size,
-        "backup_bytes": sum(p.stat().st_size for p in [*backup_files, *archives]),
+        "backup_bytes": sum(
+            p.stat().st_size for p in [*backup_files, *archives, *managed_archives]
+        ),
+        "managed_archive_bytes": sum(p.stat().st_size for p in managed_archives),
+        "managed_archives": len(managed_archives),
         "rollback_archive_bytes": sum(p.stat().st_size for p in archives),
         "rollback_archives": len(archives),
         "backup_files": len(backup_files),

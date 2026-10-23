@@ -14,7 +14,7 @@ rows per day. These measurements are not a long-term growth forecast.
 
 ## Active policy
 
-- Keep all full publication snapshots for seven days, and always keep the latest
+- Keep all full publication snapshots for two days (revised October23), and always keep the latest
   publication regardless of age. Protect publications involved in running refresh,
   enrichment or verification work. Snapshot IDs remain stable while retained.
 - Preserve source revisions in the same transaction that removes their duplicate
@@ -35,7 +35,7 @@ rows per day. These measurements are not a long-term growth forecast.
   separate bounded evidence policy later (for example 30 days of response bodies
   with longer-lived error summaries), after measuring their actual contribution.
 
-Seven days is an initial policy, not a claim of constant database size. Durable
+Two days bounds publication-body age, not database size. Durable
 screening history and seat observations still grow; review their monthly growth
 before introducing older-data archival or aggregates. Do not discard raw seat
 history merely to silence a storage warning.
@@ -126,3 +126,16 @@ sudo -u cinema-pilot /opt/cinema-pilot/.venv/bin/python -m cinema_agg.server.ret
 Retained source revisions and seat observations will still grow. Monitor their
 monthly growth separately. Large response-body retention and physical database
 compaction are intentionally separate future changes.
+
+## October 23 maintenance policy
+
+Publication bodies now expire after two days; latest and running operations remain
+protected. Numeric/booking observations, source revisions, film provenance and
+verification evidence remain durable. Older pinned API pages expire explicitly.
+
+Managed local backups still retain seven daily and four older weekly copies. The
+newest three remain ordinary SQLite files; older copies are gzip archives, with a
+full decompressed SHA256 round-trip required before removing each original. Manual
+backup files remain protected. Restore an archive to a separate scratch file with
+`gzip -dc archived.sqlite3.gz > restore-test.sqlite3`, then validate integrity and
+expected table counts before use. Health storage totals include managed archives.

@@ -1,10 +1,70 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-12. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-23. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+### October 23 — host/storage/refresh maintenance deployed
+
+Printing snap services disabled persistently; TCP631 externally rejected, no
+IPv4/IPv6 listener, Chromium packages retained. Ubuntu updates applied and planned
+reboot activated kernel6.8.0-147; all eight timers/API/worker restored. cloud-init
+remains Ubuntu-phased10%. Needrestart skips only short-lived cinema oneshots so
+updates do not interrupt refresh/backup work; next invocations load new libraries.
+Full body retention reduced7→2days with durable seat/source/film/evidence history.
+Copy and live cleanup removed146,511 duplicate rows; latest publication/source
+revision checks and table-count/integrity/FK validation passed. Planned offline
+compaction reduced DB404→238MiB. Older managed backups compressed after checksum
+round-trip, newest three raw; local total2.85GiB including fresh rollback copies.
+Multikino event-details404 now requests paced schedule verification; other404s
+remain errors. Update guard accounts for retry timestamps.480tests, types/lint,
+source scan and clean wheel check passed;92live assets match. Update11.95seconds.
+Final12:22:50successful observations after reboot, no new missed/overdue jobs,
+no service/storage warnings or notification backlog. New238.75MiB offsite snapshot
+uploaded/restored/checksummed successfully, repository611MiB. Existing seating
+incidents remain; no fabricated resolution. Disposable copy removed.
+See docs/maintenance-2026-10-23.md. Continue measuring history growth and observing
+next update/refresh; Luna/Amondo/Kinoteka/CinemaCity follow-ups remain, then mobile
+frontend/public HTTPS. Current GitHub site unchanged.
+
+### October 23 — vacation operations review and launch priorities
+
+Read-only eight-day investigation; seven-day numeric coverage99.7% (51,446/51,577),
+six missed Cinema City historical windows during slow responses/timeouts onOctober20.
+All2,275 recorded heartbeats acknowledged;763 evaluator completions, no delivery
+backlog. Eight nightly local/offsite backups worked. DB404MiB, local backups3.98GiB,
+remote557MiB, disk free26.3GiB. Daily retention works, but recent DB growth16MiB/day
+could reach512MiB backup guard in about a week if sustained. Prioritize reduced
+publication-body retention/backup compression with preserved seat/source history.
+Unattended library updates interrupted refreshes onOctober21/23; later runs
+recovered. Coordinate application restarts without disabling security updates.
+CUPS snap printing port631 externally reachable; close unnecessary exposure.
+PHP runtime absent. Kernel updates require planned reboot. Luna explicitly ended
+sales misclassified as identity error; Kinoteka returned invalid available=-1.
+October14 Multikino404/Amondo fallback proposals remain unimplemented.
+See docs/operations-review-2026-10-23.md. No production changes performed.
+
+Delivery order: focused host/storage/refresh fixes → mobile API frontend → public
+same-origin HTTPS/external monitor → acceptance and cutover. Do not require broad
+historical analytics to ship. Older phase checklists below contain historical
+pilot notes; use this entry and October12 implementation evidence as current state.
+
+### October 14 — focused collection/storage investigation
+
+Read-only review: 48-hour seat coverage99.5%, no missed/overdue jobs, acknowledged
+heartbeats and healthy backups. Młociny metadata404s affect individual events;
+future control works. These errors currently bypass targeted schedule verification
+because they are classified upstream_error, not screening_missing. Amondo Camp
+Miasma declined7→3→1 available before disappearing; exact stored event now reports
+SOLD_OUT and finished, which cannot date the sellout retrospectively. Twin Peaks
+absence remains unexplained. Consider exact verified event-ID reuse for Amondo,
+and metadata404-specific verification for Multikino; neither is implemented yet.
+Daily retention works; larger14-day catalogue and copied publication bodies grew
+DB beyond256MiB warning (266.4MiB after20:45 publication), with~28GiB disk free.
+Review body-retention/storage policy without deleting seat history or simply
+raising thresholds. See docs/investigation-2026-10-14.md. No deployment/data edits.
 
 ### October 12 — API caching and bounded load checks
 
@@ -1382,7 +1442,7 @@ Phase 0 code/checks are complete with owner credential rotation confirmation pen
 ### Delivery milestones (follow these when resuming)
 
 1. **Fresh screenings → DB → API:** working local pilot; broaden provider validation and improve completeness/error reporting before automatic refresh.
-2. **Seat observations → DB → API:** automatic observation now runs for 20 venues, including all five Multikinos, using provider identity plus start revision. Numbered-seat and booking-only modes coexist. SQL/health inspection, alerts and backups are available; public availability API remains to be implemented from WEBSITE_DATA_SPEC.md and full burst coverage remains under review.
+2. **Seat observations → DB → API:** automatic observation runs for20venues. Stored availability, film metadata, grouped movies,14-day verification, pagination and bounded caching are implemented on the loopback API. Public frontend integration remains; slow-provider burst handling needs focused follow-up from October20 evidence.
 3. **Unattended VPS operation:** finish host security, backup/restore, scheduling, restart/recovery and alerts; prove continuous operation.
 4. **Website integration and usability:** API-backed frontend, mobile accessibility, freshness indicators and privacy-conscious visitor analytics.
 

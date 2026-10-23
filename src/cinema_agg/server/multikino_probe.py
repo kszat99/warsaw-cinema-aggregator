@@ -158,6 +158,14 @@ def probe(
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
         result["outcome"] = "blocked" if code in {403, 429} else "upstream_error"
+        if code == 404 and phase == "screening":
+            result.update(
+                outcome="screening_missing",
+                diagnostics=dict(
+                    phase=phase,
+                    reason="Multikino event details returned HTTP 404; schedule verification required",
+                ),
+            )
         if code in {403, 429}:
             retry = exc.response.headers.get("Retry-After", "")
             result["cooldown_ms"] = max(

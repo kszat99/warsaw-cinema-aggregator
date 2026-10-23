@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .settings import Settings
 
-MANAGED = re.compile(r"managed-backup-(\d{8}T\d{12})\.sqlite3$")
+MANAGED = re.compile(r"managed-backup-(\d{8}T\d{12})\.sqlite3(?:\.gz)?$")
 
 
 def candidates(folder: Path) -> list[Path]:
@@ -28,7 +28,9 @@ def candidates(folder: Path) -> list[Path]:
 
 def retention(folder: Path) -> tuple[list[Path], list[Path]]:
     managed = []
-    for path in candidates(folder):
+    for path in folder.glob("managed-backup-*.sqlite3*"):
+        if path.is_symlink() or not path.is_file():
+            continue
         match = MANAGED.fullmatch(path.name)
         if match:
             try:
@@ -65,8 +67,22 @@ def archive_old_rollbacks(folder: Path, keep: int = 3) -> dict[str, int]:
         key=lambda p: p.stat().st_mtime_ns,
         reverse=True,
     )
+    return _archive_files(files[keep:], "archived_rollback_copies")
+
+
+def archive_old_managed(folder: Path, keep: int = 3) -> dict[str, int]:
+    """Keep three immediately usable managed copies; checksum older archives."""
+    files = sorted(
+        (p for p in candidates(folder) if MANAGED.fullmatch(p.name)),
+        key=lambda p: p.name,
+        reverse=True,
+    )
+    return _archive_files(files[keep:], "archived_managed_copies")
+
+
+def _archive_files(files: list[Path], result_key: str) -> dict[str, int]:
     archived = saved = 0
-    for source in files[keep:]:
+    for source in files:
         target = source.with_suffix(source.suffix + ".gz")
         temporary = target.with_suffix(target.suffix + ".partial")
         if target.exists() or temporary.exists():
@@ -81,7 +97,7 @@ def archive_old_rollbacks(folder: Path, keep: int = 3) -> dict[str, int]:
                             output.write(block)
             with gzip.open(temporary, "rb") as handle:
                 if hashlib.file_digest(handle, "sha256").digest() != original:
-                    raise RuntimeError("Rollback archive verification failed")
+                    raise RuntimeError("Backup archive verification failed")
             temporary.chmod(0o600)
             if hasattr(os, "chown"):
                 info = source.stat()
@@ -92,7 +108,7 @@ def archive_old_rollbacks(folder: Path, keep: int = 3) -> dict[str, int]:
             archived += 1
         finally:
             temporary.unlink(missing_ok=True)
-    return {"archived_rollback_copies": archived, "bytes_saved": saved}
+    return {result_key: archived, "bytes_saved": saved}
 
 
 def backup(database: Path, folder: Path) -> dict[str, object]:
@@ -122,11 +138,14 @@ def backup(database: Path, folder: Path) -> dict[str, object]:
     keep, remove = retention(folder)
     for old in remove:
         old.unlink()  # Exact managed filenames only, after a new valid copy exists.
+    archived = archive_old_managed(folder)
     return {
         "backup": target.name,
         "retained_managed": len(keep),
         "pruned_managed": len(remove),
         "bytes": target.stat().st_size,
+        "archived_managed_copies": archived["archived_managed_copies"],
+        "managed_archive_bytes_saved": archived["bytes_saved"],
     }
 
 

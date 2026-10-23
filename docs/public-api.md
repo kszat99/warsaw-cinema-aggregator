@@ -173,7 +173,7 @@ attempts remain inspectable; this classification does not mean sold out or recov
 
 ## Snapshot retention
 
-Full publication bodies are retained for seven days, with the latest publication
+Full publication bodies are retained for two days, with the latest publication
 always protected. Expired snapshot IDs and their row details return 404; they do
 not return a successful empty repertoire. Restart pagination using the latest
 snapshot when a pinned publication has expired. Import audit headers and durable

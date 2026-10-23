@@ -186,3 +186,28 @@ def test_bounded_resume_and_idempotency(engine, monkeypatch):
             ).scalar_one()
             == 450
         )
+
+
+def test_two_day_boundary_keeps_recent_bodies_and_preserves_expired_history(engine):
+    old = publish(engine, NOW - 2 * DAY - 1)
+    boundary = publish(engine, NOW - 2 * DAY)
+    recent = publish(engine, NOW - DAY)
+    result = retention.run(engine, NOW, apply=True)
+    assert result["removed_rows"] == 1
+    with engine.connect() as db:
+        assert (
+            db.execute(text("SELECT count(*) FROM screening_history")).scalar_one() == 1
+        )
+        assert (
+            db.execute(
+                text("SELECT snapshot_id FROM snapshot_expirations")
+            ).scalar_one()
+            == old
+        )
+    for snapshot in [boundary, recent]:
+        assert (
+            screenings_page(
+                engine, limit=10, offset=0, snapshot_id=snapshot, include_public=False
+            ).total
+            == 1
+        )

@@ -68,7 +68,7 @@ def window_safe():
             "SELECT count(*) FROM seat_jobs WHERE state='running'"
         ).fetchone()[0]
         due = db.execute(
-            "SELECT min(due_at_ms) FROM seat_jobs WHERE state='pending' AND deadline_ms>=?",
+            "SELECT min(coalesce(retry_at_ms,due_at_ms)) FROM seat_jobs WHERE state='pending' AND deadline_ms>=?",
             (now,),
         ).fetchone()[0]
         return running == 0 and (due is None or due - now > 60_000)
