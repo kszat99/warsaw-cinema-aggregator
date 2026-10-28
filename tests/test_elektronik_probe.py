@@ -121,3 +121,23 @@ def test_luna_origin_is_scoped_and_unnumbered_counts_remain_unknown():
     assert result["capacity"] is None
     with pytest.raises(ValueError):
         booking_identity("https://kinoelektronik.pl/kup-bilety/?id=1", "luna")
+
+@pytest.mark.parametrize("cinema", ["luna", "elektronik"])
+def test_explicit_ended_sales_without_date_is_not_identity_failure(cinema):
+    html = '<p>Sprzedaż biletów na to wydarzenie została <span>zakończona</span>.</p><p>Mamy bilety w innym terminie.</p>'
+    def handler(request):
+        assert request.url.params['id'] == '998200'
+        return httpx.Response(200, text=html)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = probe(client, '998200', START, cinema=cinema)
+    assert result['outcome'] == 'sales_unavailable'
+    assert result['available'] is result['capacity'] is None
+    assert result['diagnostics']['finished'] is True
+    assert result['diagnostics']['sold_out_confirmed'] is False
+    assert 'sales have ended' in result['diagnostics']['reason']
+
+
+def test_ended_sales_text_in_script_or_http_error_is_not_availability_evidence():
+    phrase = 'Sprzedaż biletów na to wydarzenie została zakończona'
+    assert run('<script>' + phrase + '</script>')['outcome'] == 'invalid_data'
+    assert run(phrase, 500)['outcome'] == 'upstream_error'

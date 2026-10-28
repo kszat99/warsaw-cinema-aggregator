@@ -80,3 +80,21 @@ def test_reviewed_ukrainian_alias_shares_provider_poster(tmp_path):
     groups = asyncio.run(enrich_posters(rows, PosterService('', tmp_path/'cache.json')))
     assert len(groups) == 1
     assert rows[0].poster_url == rows[1].poster_url
+
+
+def test_kultura_known_hall_suffixes_share_one_enrichment_identity(tmp_path):
+    rows = [
+        Screening(cinema_id=cinema, cinema_name=cinema, title_raw=title,
+                  title_norm=title.lower(), starts_at=datetime(2026, 11, 1, 18),
+                  poster_url='https://cinema.example/hope.jpg' if cinema == 'kinoteka' else None)
+        for cinema, title in [
+            ('kinoteka', 'Witajcie w Hope'),
+            ('kultura', 'Witajcie w Hope (Rejs)'),
+            ('kultura', 'Witajcie w Hope (Kultura)'),
+        ]
+    ]
+    groups = asyncio.run(enrich_posters(rows, PosterService('', tmp_path/'cache.json')))
+    assert len(groups) == 1
+    assert groups[0]['title'] == 'Witajcie w Hope'
+    assert all(s.poster_url == 'https://cinema.example/hope.jpg' for s in rows)
+    assert rows[1].title_raw == 'Witajcie w Hope (Rejs)'

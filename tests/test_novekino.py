@@ -73,5 +73,29 @@ class NormalizeTitleTests(unittest.TestCase):
         self.assertEqual(normalize_title("Spider-Man"), normalize_title("Spider Man"))
 
 
+class KulturaHallTests(unittest.IsolatedAsyncioTestCase):
+    async def test_keeps_raw_title_and_preserves_known_kultura_hall_separately(self):
+        for hall in ['Rejs', 'Kultura']:
+            html = f'''<div class="movies-movie">
+              <h2 class="movies-movie__single__title">Witajcie w Hope ({hall})</h2>
+              <a class="js-link-popup" href="/MSI/OrderTickets.aspx?event_id=53402">18:00</a>
+            </div>'''
+            adapter = NovekinoAdapter('kultura', 'Kino Kultura', 'https://rezerwacja.kinokultura.pl/MSI/mvc/pl')
+            rows = await adapter.fetch_screenings(date(2026, 11, 1), FakeClient(html))
+            self.assertEqual(rows[0].title_raw, f'Witajcie w Hope ({hall})')
+            self.assertEqual(rows[0].title_norm, 'witajcie w hope')
+            self.assertIn(hall, rows[0].tags)
+
+    async def test_does_not_infer_hall_from_other_cinema_or_substantive_parentheses(self):
+        for cinema, title in [('wisla', 'Witajcie w Hope (Rejs)'), ('kultura', 'Witajcie w Hope (Rejs do domu)')]:
+            html = f'''<div class="movies-movie">
+              <h2 class="movies-movie__single__title">{title}</h2>
+              <a class="js-link-popup" href="/MSI/OrderTickets.aspx?event_id=53402">18:00</a>
+            </div>'''
+            adapter = NovekinoAdapter(cinema, 'Example', 'https://example.com/MSI/mvc/pl')
+            rows = await adapter.fetch_screenings(date(2026, 11, 1), FakeClient(html))
+            self.assertNotIn('Rejs', rows[0].tags)
+
+
 if __name__ == "__main__":
     unittest.main()

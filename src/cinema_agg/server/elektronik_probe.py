@@ -15,6 +15,7 @@ from .seat_providers import transport_details, transport_outcome
 ORIGIN = "https://kinoelektronik.pl"
 ORIGINS = {"elektronik": ORIGIN, "luna": "https://kinoluna.bilety24.pl"}
 SEATS = re.compile(r'\bseats\s*=\s*(\[\s*\{"object_type".*?\])\s*;', re.S)
+SALES_ENDED_MESSAGE = "Sprzedaż biletów na to wydarzenie została zakończona"
 
 
 def booking_identity(url: str, cinema: str = "elektronik") -> tuple[str, str]:
@@ -60,7 +61,7 @@ def probe(
         soup = BeautifulSoup(response.text, "lxml")
         for node in soup.select("script, style, input, textarea"):
             node.decompose()
-        visible = soup.get_text(" ", strip=True)
+        visible = " ".join(soup.get_text(" ", strip=True).split())
         unavailable = next(
             (
                 phrase
@@ -69,6 +70,7 @@ def probe(
                     "Sprzedaż nie jest aktywna",
                     "Brak dostępnych biletów",
                     "Wszystkie bilety zostały wyprzedane",
+                    SALES_ENDED_MESSAGE,
                 )
                 if phrase.casefold() in visible.casefold()
             ),
@@ -79,11 +81,16 @@ def probe(
                 outcome="sales_unavailable",
                 diagnostics=dict(
                     phase="booking_page",
-                    reason="Provider explicitly reports tickets unavailable",
+                    reason=(
+                        "Provider explicitly reports ticket sales have ended"
+                        if unavailable == SALES_ENDED_MESSAGE
+                        else "Provider explicitly reports tickets unavailable"
+                    ),
                     provider_message=unavailable,
                     response_text=visible[:24000],
                     sold_out_confirmed=unavailable
                     == "Wszystkie bilety zostały wyprzedane",
+                    finished=unavailable == SALES_ENDED_MESSAGE,
                 ),
             )
             return result

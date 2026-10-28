@@ -19,6 +19,7 @@ import httpx
 from sqlalchemy import Engine, bindparam, text
 from sqlalchemy.exc import OperationalError
 
+from .amondo_history import verified_event_id as amondo_verified_event_id
 from .amondo_probe import probe as amondo_probe
 from .booking_identity import booking_identity as booking_identity
 from .booking_identity import job_identity as job_identity
@@ -483,6 +484,7 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
             str(job["cinema_event"]),
             job["starts_at_ms"],
             title=str(job["title"]),
+            verified_event_id=job.get("amondo_verified_event_id"),
         )
 
     if job.get("provider") in {"msi_wisla", "msi_atlantic", "msi_kultura"}:
@@ -910,8 +912,14 @@ def main() -> None:
 
         def execute_job(job: Mapping[str, Any]) -> dict[str, Any]:
             started = clock_ms()
+            probe_job = job
+            if job.get("provider") == "amondo":
+                probe_job = {
+                    **job,
+                    "amondo_verified_event_id": amondo_verified_event_id(engine, job),
+                }
             with httpx.Client(timeout=20, follow_redirects=False) as client:
-                result = probe(client, job)
+                result = probe(client, probe_job)
             fetched = clock_ms()
             saved = save_observation(engine, job, result, fetched)
             print(

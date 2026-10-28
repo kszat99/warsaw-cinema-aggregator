@@ -69,6 +69,13 @@ class NovekinoAdapter(BaseAdapter):
                     continue
                 
                 language, tags = extract_language_and_tags(title_raw, format_raw)
+                # Kultura's MSI catalogue appends its hall to the film title.
+                # Shared film identity already strips these known labels; retain
+                # the hall separately without rewriting the original source title.
+                if self.cinema_id == "kultura":
+                    hall = re.search(r"\s+\((Rejs|Kultura)\)\s*$", title_raw, re.I)
+                    if hall:
+                        tags.append("Rejs" if hall.group(1).casefold() == "rejs" else "Kultura")
                 
                 # Booking URL is relative
                 booking_url = hl.get('href')

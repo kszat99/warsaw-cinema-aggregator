@@ -30,7 +30,12 @@ def booking_identity(url: str) -> tuple[str, str]:
 
 
 def probe(
-    client: httpx.Client, show_id: str, starts_at_ms: int, *, title: str | None = None
+    client: httpx.Client,
+    show_id: str,
+    starts_at_ms: int,
+    *,
+    title: str | None = None,
+    verified_event_id: str | None = None,
 ) -> dict[str, Any]:
     if not show_id.isdigit():
         raise ValueError("Invalid Amondo show ID")
@@ -73,11 +78,23 @@ def probe(
         )
         if not isinstance(events, list):
             raise ValueError("Unexpected repertoire structure")
+        details["returned_events"] = len(events)
+        details["returned_event_samples"] = []
         matches = []
         for event in events:
             start = datetime.fromisoformat(event["displayPeriod"]["startsAt"])
             if start.tzinfo is None:
                 start = start.replace(tzinfo=ZoneInfo("Europe/Warsaw"))
+            if len(details["returned_event_samples"]) < 5:
+                identity = str(event.get("id", ""))
+                details["returned_event_samples"].append(
+                    {
+                        "event_id": identity
+                        if re.fullmatch(r"[0-9]{1,12}", identity)
+                        else None,
+                        "starts_at": start.isoformat(),
+                    }
+                )
             if int(start.timestamp() * 1000) == starts_at_ms:
                 matches.append(event)
         if not matches:
@@ -86,7 +103,16 @@ def probe(
                 "Exact screening absent from Amondo repertoire; "
                 "sales cutoff is not established"
             )
-            if title:
+            details["repertoire_listing_absent"] = True
+            if verified_event_id is not None:
+                if not re.fullmatch(r"[0-9]{1,12}", verified_event_id):
+                    raise ValueError("Invalid previously verified event identity")
+                # This was the exact show/start in a previous success. A provider
+                # may since have moved it, so fallback responses are diagnostic
+                # only until the current repertoire reconfirms that identity.
+                event_id = verified_event_id
+                details["identity_source"] = "previous_success_exact_show_start"
+            elif title:
                 try:
                     page = client.get(
                         "https://kinoamondo.pl/repertuar/", follow_redirects=False
@@ -99,17 +125,21 @@ def probe(
                             details.update(evidence)
                 except httpx.HTTPError as error:
                     details["repertoire_verification"] = transport_details(error)
-            return result
-        if len(matches) != 1:
+                return result
+            else:
+                return result
+        elif len(matches) != 1:
             raise ValueError("Ambiguous screening identity")
-        event = matches[0]
-        event_id = str(event["id"])
-        if (
-            not event_id.isdigit()
-            or str(event["show"]["id"]) != show_id
-            or str(event["organizer"]["id"]) != "1772"
-        ):
-            raise ValueError("Booking event identity mismatch")
+        else:
+            event = matches[0]
+            event_id = str(event["id"])
+            if (
+                not event_id.isdigit()
+                or str(event["show"]["id"]) != show_id
+                or str(event["organizer"]["id"]) != "1772"
+            ):
+                raise ValueError("Booking event identity mismatch")
+            details["identity_source"] = "current_repertoire"
         details["event_id"] = event_id
         details["phase"] = "sales_info"
         items = read("https://biletomat.pl/api-ui/salesInfo", {"events": event_id})
@@ -121,20 +151,47 @@ def probe(
             raise ValueError("Sales response event mismatch")
         primary = items[0]["saleInfo"]["primarySale"]
         availability = primary["availability"]
-        details["sales_status"] = str(availability.get("status", "unknown"))[:100]
-        details["sales_stop_at"] = str(availability.get("stopDate", ""))[:60]
         if type(availability.get("available")) is not bool:
             raise ValueError("Missing explicit availability state")
+        if not matches:
+            details["previously_verified_event_availability"] = {
+                "available": availability["available"],
+                "status": str(availability.get("status", "unknown"))[:100],
+                "sold_out": availability.get("soldOut") is True,
+                "finished": availability.get("finished") is True,
+            }
+            state = (
+                "sold out"
+                if availability.get("soldOut") is True
+                else "available"
+                if availability["available"]
+                else "unavailable"
+            )
+            details["reason"] = (
+                "Exact screening absent from Amondo repertoire; previously verified "
+                f"event reports {state} but current screening identity is unconfirmed"
+            )
+            return result
+        details["sales_status"] = str(availability.get("status", "unknown"))[:100]
+        details["sales_stop_at"] = str(availability.get("stopDate", ""))[:60]
         if availability["available"] is False:
             result["outcome"] = "sales_unavailable"
             details["reason"] = "Amondo explicitly reports ticket sales unavailable"
             details["sold_out"] = availability.get("soldOut") is True
+            details["sold_out_confirmed"] = availability.get("soldOut") is True
             details["finished"] = availability.get("finished") is True
             return result
         places = primary["availablePlaces"]
         if not isinstance(places, list):
             raise ValueError("Invalid available places")
         numbered = [p for p in places if p["placeType"] == "NUMBERED"]
+        unnumbered = sum(p["placeType"] == "UNNUMBERED" for p in places)
+        details.update(
+            available_places_count=len(places),
+            numbered_available_places=len(numbered),
+            unnumbered_available_places=unnumbered,
+            other_available_places=len(places) - len(numbered) - unnumbered,
+        )
         if len({p["id"] for p in numbered}) != len(numbered):
             raise ValueError("Duplicate available seat identities")
         if any(
@@ -180,6 +237,7 @@ def probe(
         result["outcome"] = transport_outcome(error)
         details["reason"] = "Amondo booking API connection failed"
     except (ValueError, KeyError, TypeError, AttributeError):
+        result["outcome"] = "data_validation_error"
         details["reason"] = (
             "Amondo response failed identity, structure or seat-count validation"
         )

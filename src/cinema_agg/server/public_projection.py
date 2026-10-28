@@ -10,6 +10,8 @@ from sqlalchemy import Connection, text
 
 from .booking_identity import job_identity
 from .contracts import utc_datetime
+from .elektronik_probe import SALES_ENDED_MESSAGE
+from .multikino_probe import SOLD_OUT_ERROR_HTML
 from .public_contracts import (
     AttemptView,
     AvailabilityView,
@@ -362,8 +364,31 @@ def availability_batch(
         diagnostic = (
             f"json_extract({safe_json}, '$.transport_error') AS transport_error"
         )
+        legacy_ended = (
+            "(s.provider IN ('bilety24_luna','bilety24_elektronik') "
+            "AND o.outcome IN ('invalid_data','data_validation_error') "
+            "AND o.http_status=200 "
+            f"AND instr(json_extract({safe_json},'$.response_text'), "
+            f"'{SALES_ENDED_MESSAGE}')>0)"
+        )
+        legacy_sold = (
+            "(s.provider='multikino' AND o.outcome='upstream_error' "
+            "AND o.http_status=400 "
+            f"AND json_extract({safe_json},'$.phase')='seat_map' "
+            f"AND instr(lower(json_extract({safe_json},'$.provider_message')), "
+            f"'{SOLD_OUT_ERROR_HTML}')>0)"
+        )
         for flag in ("sold_out_confirmed", "sold_out", "finished"):
-            diagnostic += f", (json_type({safe_json}, '$.{flag}')='true') AS {flag}"
+            derived = (
+                f" OR {legacy_sold}"
+                if flag == "sold_out_confirmed"
+                else f" OR {legacy_ended}"
+                if flag == "finished"
+                else ""
+            )
+            diagnostic += (
+                f", (json_type({safe_json}, '$.{flag}')='true'{derived}) AS {flag}"
+            )
         legacy = (
             "CASE WHEN o.outcome IN ('invalid_data','data_validation_error') "
             "AND o.http_status=200 AND ("
@@ -373,6 +398,7 @@ def availability_batch(
             "OR (s.provider='msi_atlantic' "
             f"AND instr(json_extract({safe_json},'$.response_text'), "
             "'Aktualnie nie jest prowadzona rezerwacja i sprzedaż on-line')>0)) "
+            f"THEN 'sales_unavailable' WHEN {legacy_ended} OR {legacy_sold} "
             "THEN 'sales_unavailable' ELSE o.outcome END"
         )
         query = (

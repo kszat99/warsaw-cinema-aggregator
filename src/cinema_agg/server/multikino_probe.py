@@ -16,6 +16,15 @@ FREE = {0, 3, 7}
 SOLD = {1, 9, 11}
 RESERVED = {4, 8, 10}
 KNOWN = FREE | SOLD | RESERVED | {12}
+# Exact provider error paragraph observed after identity-validated session lookup.
+# Generic prose mentioning unavailable seats is not proof of sold-out status.
+SOLD_OUT_ERROR_HTML = "<p><strong>reason:</strong> seats sold out</p>"
+
+
+def explicit_sold_out(message: Any) -> bool:
+    return isinstance(message, str) and SOLD_OUT_ERROR_HTML in " ".join(
+        message.casefold().split()
+    )
 
 
 def booking_identity(url: str) -> tuple[str, str]:
@@ -166,6 +175,22 @@ def probe(
                     reason="Multikino event details returned HTTP 404; schedule verification required",
                 ),
             )
+        if code == 400 and phase == "seat_map":
+            try:
+                error_payload = exc.response.json()
+            except ValueError:
+                error_payload = None
+            if isinstance(error_payload, dict) and explicit_sold_out(
+                error_payload.get("errorMessage")
+            ):
+                result.update(
+                    outcome="sales_unavailable",
+                    diagnostics=dict(
+                        phase=phase,
+                        reason="Multikino explicitly reports seats sold out",
+                        sold_out_confirmed=True,
+                    ),
+                )
         if code in {403, 429}:
             retry = exc.response.headers.get("Retry-After", "")
             result["cooldown_ms"] = max(

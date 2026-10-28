@@ -5,6 +5,7 @@ import importlib
 import json
 import signal
 import sys
+from time import monotonic
 from datetime import datetime, timedelta
 
 import httpx
@@ -46,22 +47,31 @@ def main() -> None:
         signal.signal(signal.SIGTERM, terminate)
 
         async def refresh() -> dict[str, object]:
+            started = monotonic()
             today = datetime.now(WARSAW).date()
             async with httpx.AsyncClient(
                 timeout=30,
                 follow_redirects=True,
                 headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "pl-PL"},
             ) as client:
-                return await collect(
+                fetch = make_fetch(client, database=path)
+                result = await collect(
                     path,
                     list(SCHEDULE_CINEMAS),
                     [today, today + timedelta(days=1)],
-                    make_fetch(client, database=path),
+                    fetch,
                 )
+                # Leave headroom below the service's40-minute timeout. Retry at
+                # most two failed scopes, while retaining the original audit run.
+                if monotonic() - started < 37 * 60:
+                    from .refresh_recovery import repair_transient_scopes
+
+                    result = await repair_transient_scopes(path, result, fetch=fetch)
+                return result
 
         result = asyncio.run(refresh())
         print(json.dumps(result), flush=True)
-        if result["status"] != "complete":
+        if result["status"] not in {"complete", "complete_after_repair"}:
             raise SystemExit(1)
 
 

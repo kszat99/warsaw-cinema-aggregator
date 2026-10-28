@@ -174,3 +174,29 @@ def test_zlote_tarasy_metadata_must_match_requested_venue():
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         result = probe(client, "111463", START, cinema="0013")
     assert result["outcome"] == "invalid_data"
+
+@pytest.mark.parametrize('status,message,expected', [
+    (400, '<p>Unfortunately there has been an error with your order.</p><p><strong>Reason:</strong> seats sold out</p><p>Please try again later.</p>', 'sales_unavailable'),
+    (500, '<p><strong>Reason:</strong> seats sold out</p>', 'upstream_error'),
+    (400, 'Unable to retrieve seats. Try later.', 'upstream_error'),
+    (400, '<p><strong>Reason:</strong> seats sold out temporarily? unknown</p>', 'upstream_error'),
+])
+def test_only_explicit_validated_seat_map_400_is_sold_out(status, message, expected):
+    def handler(request):
+        if request.url.path.endswith('/auth/token'):
+            return httpx.Response(200, json={})
+        if request.url.path.endswith('/seats'):
+            return httpx.Response(status, json={'errorMessage': message})
+        return httpx.Response(200, json={'result': dict(id=111463, venueCode='0040', showTimeWithTimeZone='2026-10-02T22:10:00+02:00')})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = probe(client, '111463', START)
+    assert result['outcome'] == expected
+    assert result['available'] is result['capacity'] is None
+    assert result.get('diagnostics', {}).get('sold_out_confirmed', False) == (expected == 'sales_unavailable')
+
+
+def test_sold_out_message_before_session_identity_check_is_not_availability():
+    with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(400, json={'errorMessage': '<p><strong>Reason:</strong> seats sold out</p>'}))) as client:
+        result = probe(client, '111463', START)
+    assert result['outcome'] == 'upstream_error'
+    assert 'sold_out_confirmed' not in result['diagnostics']

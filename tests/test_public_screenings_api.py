@@ -258,3 +258,55 @@ def test_malformed_count_does_not_erase_previous_valid_counts(dataset):
     assert a.latest_attempt.outcome == "invalid_data"
     assert a.last_counts.capacity == 30
     assert a.freshness.reason == "update_failed"
+
+
+def test_saved_luna_ended_sales_is_closed_in_public_projection_without_rewriting(dataset):
+    details = {'response_text': 'Sprzedaż biletów na to wydarzenie została zakończona. PRIVATE'}
+    job = add_job(dataset, 'luna', observations=[('invalid_data', NOW - 1000, None, details)])
+    a = row_for(dataset, 'luna').availability
+    assert a.booking_status == 'closed_confirmed'
+    assert a.latest_valid.kind == 'closed_confirmed'
+    assert 'PRIVATE' not in page(dataset).model_dump_json()
+    with sqlite3.connect(dataset[0]) as db:
+        assert db.execute('SELECT outcome FROM seat_observations WHERE job_id=?', (job,)).fetchone()[0] == 'invalid_data'
+
+
+@pytest.mark.parametrize('phase,status,expected', [('seat_map',400,'sold_out_confirmed'), ('screening',400,'unknown'), ('seat_map',500,'unknown')])
+def test_saved_multikino_explicit_soldout_projection_is_scoped(dataset, phase, status, expected):
+    path, _, _, rows = dataset
+    row = next(r for r in rows if r['cinema_id'] == 'luna')
+    url = 'https://www.multikino.pl/rezerwacja-biletow/podsumowanie/0040/HO00002931/111463'
+    row.update(cinema_id='0040', booking_url=url)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE screenings SET cinema_id='0040',booking_url=? WHERE cinema_id='luna'", (url,))
+    details={'phase': phase,'provider_message': '<p><strong>Reason:</strong> seats sold out</p>','response_text': 'PRIVATE'}
+    job = add_job(dataset, '0040', observations=[('upstream_error',NOW - 1000,None,details)])
+    with sqlite3.connect(path) as db:
+        db.execute('UPDATE seat_observations SET http_status=? WHERE job_id=?', (status,job))
+    a = row_for(dataset,'0040').availability
+    assert a.booking_status == expected
+    assert 'PRIVATE' not in page(dataset).model_dump_json()
+    with sqlite3.connect(path) as db:
+        assert db.execute('SELECT outcome FROM seat_observations WHERE job_id=?', (job,)).fetchone()[0] == 'upstream_error'
+
+@pytest.mark.parametrize('message', [
+    'sprzedaż biletów na to wydarzenie została zakończona',
+    'Sprzedaż biletów na to wydarzenie została\n zakończona',
+])
+def test_unusual_saved_luna_ended_text_remains_technical_in_api(dataset, message):
+    add_job(dataset, 'luna', observations=[('invalid_data', NOW - 1000, None, {'response_text': message})])
+    assert row_for(dataset,'luna').availability.booking_status == 'unknown'
+
+
+def test_unusual_saved_multikino_soldout_whitespace_remains_technical_in_api(dataset):
+    path, _, _, rows = dataset
+    row = next(r for r in rows if r['cinema_id'] == 'luna')
+    url = 'https://www.multikino.pl/rezerwacja-biletow/podsumowanie/0040/HO00002931/111463'
+    row.update(cinema_id='0040',booking_url=url)
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE screenings SET cinema_id='0040',booking_url=? WHERE cinema_id='luna'",(url,))
+    details={'phase':'seat_map','provider_message':'<p><strong>Reason:</strong> seats\n sold out</p>'}
+    job=add_job(dataset,'0040',observations=[('upstream_error',NOW-1000,None,details)])
+    with sqlite3.connect(path) as db:
+        db.execute('UPDATE seat_observations SET http_status=400 WHERE job_id=?',(job,))
+    assert row_for(dataset,'0040').availability.booking_status == 'unknown'

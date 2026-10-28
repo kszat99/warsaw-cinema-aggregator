@@ -820,7 +820,8 @@ ISSUE_HELP = {
     "This is delivery backlog, not proof Telegram or seat collection is down.",
     "worker_heartbeat_stale": "Worker heartbeat missing or older than 120s. "
     "Check: sudo journalctl -u cinema-seat-pilot -n 30 --no-pager",
-    "schedule_refresh_stale": "No complete refresh in 7 hours. "
+    "schedule_refresh_stale": "Whole-batch schedule verification is over 7 hours old. "
+    "Individual cinema/date updates may be newer; see affected scopes below. "
     "Check: sudo journalctl -u cinema-pilot-refresh -n 30 --no-pager",
     "latest_refresh_failed_or_partial": "Latest refresh did not complete successfully. "
     "See cinema/date outcomes below; retained schedules may be older.",
@@ -886,6 +887,12 @@ def horizon_explanation(data: dict[str, Any]) -> list[str]:
             f"{scope['outcome']} | previous schedule retained "
             f"({scope.get('previous_count', 0)} rows)"
         )
+    if h.get("scope_issues") and h.get("accepted_scopes"):
+        lines.append(
+            f"Only {len(h['scope_issues'])} previously known cinema/date scopes "
+            "need attention. Accepted scopes were updated; an unconfirmed empty "
+            "response does not establish cancellation or a whole-horizon outage."
+        )
     if h.get("status") == "partial" and not h.get("accepted_scopes"):
         lines.append("No future scopes accepted; previous live schedule retained.")
     lines.append("Details: sudo journalctl -u cinema-horizon -n 30 --no-pager")
@@ -913,6 +920,21 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         "Last healthy refresh (unknown empty dates allowed): "
         + local_time(refresh.get("last_success_at_ms")),
     ]
+    if accepted and accepted < len(scopes):
+        lines.append(
+            f"The {accepted} accepted cinema/date updates were saved. "
+            "The whole-batch age warning does not mean every cinema is stale."
+        )
+    if latest.get("status") in {"partial", "failed", "interrupted"}:
+        affected = [
+            s
+            for s in scopes
+            if s["outcome"] not in {"accepted", "day_elapsed_retained"}
+            and not (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
+        ]
+        lines.append(
+            f"Scopes needing attention: {len(affected)}; affected scopes are listed below."
+        )
     if repairs:
         lines.append(
             f"Targeted repairs verified: {len(repairs)}. Original failed "
@@ -933,7 +955,9 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         )
     age_minutes = refresh.get("last_success_age_minutes")
     if age_minutes is not None:
-        lines.append(f"Age: {age_minutes:.0f} minutes; warning threshold: 420 minutes.")
+        lines.append(
+            f"Whole-batch age: {age_minutes:.0f} minutes; warning threshold: 420 minutes."
+        )
     for scope in scopes:
         if scope["outcome"] == "accepted":
             continue

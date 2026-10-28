@@ -252,6 +252,7 @@ async def collect(
                     outcome = "timeout"
                 except httpx.HTTPStatusError as exc:
                     cooldown = exc.response.status_code in {403, 429}
+                    error_type = f"HTTP {exc.response.status_code}"
                     outcome = (
                         "blocked"
                         if exc.response.status_code in {403, 429}

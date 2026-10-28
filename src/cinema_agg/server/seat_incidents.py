@@ -7,6 +7,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import Connection, text
 
+from .elektronik_probe import SALES_ENDED_MESSAGE
+from .multikino_probe import SOLD_OUT_ERROR_HTML
 from .schedule_changes import WARSAW
 from .seat_providers import EXPECTED_CUTOFF_OUTCOMES, cinema_name
 
@@ -14,6 +16,30 @@ from .seat_providers import EXPECTED_CUTOFF_OUTCOMES, cinema_name
 def classify_saved_availability(row: Any) -> dict[str, Any]:
     """Correct report interpretation from explicit evidence; raw rows stay unchanged."""
     result = dict(row)
+    if (
+        result.get("provider") == "multikino"
+        and result.get("outcome") == "upstream_error"
+        and result.get("http_status") == 400
+    ):
+        details = json.loads(result.get("diagnostics_json") or "{}")
+        message = details.get("provider_message")
+        # Match the public SQL projection's narrow historical rule. New probes
+        # normalize text before storing explicit flags; old evidence stays literal.
+        if (
+            details.get("phase") == "seat_map"
+            and isinstance(message, str)
+            and SOLD_OUT_ERROR_HTML in message.lower()
+        ):
+            details.update(
+                original_outcome=result["outcome"],
+                original_reason=details.get("reason"),
+                reason="Multikino explicitly reports seats sold out",
+                sold_out_confirmed=True,
+            )
+            result.update(
+                outcome="sales_unavailable", diagnostics_json=json.dumps(details)
+            )
+            return result
     if (
         result.get("provider") == "helios"
         and result.get("http_status") == 400
@@ -38,19 +64,39 @@ def classify_saved_availability(row: Any) -> dict[str, Any]:
     if result.get("http_status") != 200:
         return result
     phrases = {
-        "bilety24_luna": "Sprzedaż nie jest aktywna",
-        "bilety24_elektronik": "Sprzedaż nie jest aktywna",
-        "msi_atlantic": "Aktualnie nie jest prowadzona rezerwacja i sprzedaż on-line",
+        "bilety24_luna": ("Sprzedaż nie jest aktywna", SALES_ENDED_MESSAGE),
+        "bilety24_elektronik": ("Sprzedaż nie jest aktywna", SALES_ENDED_MESSAGE),
+        "msi_atlantic": (
+            "Aktualnie nie jest prowadzona rezerwacja i sprzedaż on-line",
+        ),
     }
-    phrase = phrases.get(result["provider"])
     details = json.loads(result.get("diagnostics_json") or "{}")
-    if phrase and phrase.casefold() in details.get("response_text", "").casefold():
+    raw_visible = details.get("response_text", "")
+    visible = " ".join(raw_visible.casefold().split())
+    phrase = next(
+        (
+            p
+            for p in phrases.get(result["provider"], ())
+            if (
+                p in raw_visible
+                if p == SALES_ENDED_MESSAGE
+                else p.casefold() in visible
+            )
+        ),
+        None,
+    )
+    if phrase:
         details.update(
             original_outcome=result["outcome"],
             original_reason=details.get("reason"),
-            reason="Provider explicitly reports ticket sales unavailable",
+            reason=(
+                "Provider explicitly reports ticket sales have ended"
+                if phrase == SALES_ENDED_MESSAGE
+                else "Provider explicitly reports ticket sales unavailable"
+            ),
             provider_message=phrase,
             sold_out_confirmed=False,
+            finished=phrase == SALES_ENDED_MESSAGE,
         )
         result.update(outcome="sales_unavailable", diagnostics_json=json.dumps(details))
     return result

@@ -1,10 +1,29 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-23. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-10-28. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+### October 28 — focused collection repairs
+
+Implemented/tested explicit Bilety24 ended-sales and Multikino sold-out classification,
+including consistent historical report/API interpretation without rewriting attempts.
+Amondo exact prior event fallback is diagnostic only when current start identity is
+absent; richer bounded evidence aids investigation without inventing counts/recovery.
+Regular refresh gains one bounded retry pass for at most two transient failed
+cinema/date scopes; no whole-batch replay or automatic trust of empty responses.
+Schedule HTTP status categories and scope-versus-batch alert wording improved.
+Kultura Rejs/Kultura hall names were already excluded from film identity; hall tags
+and regressions now preserve room metadata explicitly.520tests/types/lint/secret
+scan and wheel checks passed. See docs/collection-repairs-2026-10-28.md for evidence
+and deployment. Kultura November1 uncertainty remains; no guessed cancellation.
+Deployed October28 14:05:55CET in11.76seconds;94assets match, schema unchanged.
+API200, worker heartbeat<1s, eight timers active, no failed units/notification
+backlog/new missed or overdue checks. Full refresh succeeded13:45before deployment;
+stale/partial alerts cleared naturally. Remaining service warnings: Kultura future
+scope uncertainty and database-size early warning. Raw historical failures retained.
 
 ### October 23 — host/storage/refresh maintenance deployed
 

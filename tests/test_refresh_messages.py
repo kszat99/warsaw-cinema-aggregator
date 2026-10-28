@@ -45,6 +45,9 @@ def test_refresh_alert_explains_cause_impact_and_age_relationship():
         assert "369/369" in message
         assert "does not establish a second outage" in message
         assert "historical errors may remain" not in message
+        assert "1 accepted cinema/date updates were saved" in message
+        assert "does not mean every cinema is stale" in message
+        assert "Scopes needing attention: 1" in message
     assert "Legacy comparison" not in "\n".join(refresh_explanation(data))
 
 

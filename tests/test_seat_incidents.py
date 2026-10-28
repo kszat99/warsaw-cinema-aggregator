@@ -293,3 +293,32 @@ def test_availability_notice_is_separate_from_technical_failure(engine, tmp_path
     assert message.startswith("SEAT AVAILABILITY UNAVAILABLE")
     assert "Latest scheduled check: T-5 minutes" in message
     assert "not proof of a collector outage" in message
+
+@pytest.mark.parametrize('provider,outcome,status,details,expected', [
+    ('bilety24_luna', 'invalid_data', 200, {'response_text': 'Sprzedaż biletów na to wydarzenie została zakończona.'}, 'sales_unavailable'),
+    ('bilety24_elektronik', 'invalid_data', 500, {'response_text': 'Sprzedaż biletów na to wydarzenie została zakończona.'}, 'invalid_data'),
+    ('multikino', 'upstream_error', 400, {'phase': 'seat_map', 'provider_message': '<p><strong>Reason:</strong> seats sold out</p>'}, 'sales_unavailable'),
+    ('multikino', 'upstream_error', 400, {'phase': 'screening', 'provider_message': '<p><strong>Reason:</strong> seats sold out</p>'}, 'upstream_error'),
+    ('multikino', 'network_error', 400, {'phase': 'seat_map', 'provider_message': '<p><strong>Reason:</strong> seats sold out</p>'}, 'network_error'),
+])
+def test_saved_explicit_availability_preserves_raw_failures(provider, outcome, status, details, expected):
+    import json
+    from cinema_agg.server.seat_incidents import classify_saved_availability
+    original = dict(provider=provider, outcome=outcome, http_status=status, diagnostics_json=json.dumps(details))
+    corrected = classify_saved_availability(original)
+    assert corrected['outcome'] == expected
+    assert original['outcome'] == outcome
+    assert json.loads(original['diagnostics_json']) == details
+    if expected != outcome:
+        assert json.loads(corrected['diagnostics_json'])['original_outcome'] == outcome
+
+@pytest.mark.parametrize('provider,outcome,status,details', [
+    ('bilety24_luna', 'invalid_data', 200, {'response_text': 'sprzedaż biletów na to wydarzenie została zakończona'}),
+    ('bilety24_luna', 'invalid_data', 200, {'response_text': 'Sprzedaż biletów na to wydarzenie została\n zakończona'}),
+    ('multikino', 'upstream_error', 400, {'phase': 'seat_map', 'provider_message': '<p><strong>Reason:</strong> seats\n sold out</p>'}),
+])
+def test_unusual_legacy_availability_evidence_remains_technical(provider, outcome, status, details):
+    import json
+    from cinema_agg.server.seat_incidents import classify_saved_availability
+    row = dict(provider=provider,outcome=outcome,http_status=status,diagnostics_json=json.dumps(details))
+    assert classify_saved_availability(row)['outcome'] == outcome

@@ -291,3 +291,26 @@ def test_group_selection_runs_without_a_database_read_lock(tmp_path):
     assert screenings_page(reader, limit=1, offset=0, group_selection=select).total == 1
     reader.dispose()
     writer.dispose()
+
+
+def test_kultura_hall_label_does_not_split_verified_film_and_raw_title_survives(tmp_path):
+    path, _ = setup(tmp_path, [
+        dict(cinema='kinoteka', title='Witajcie w Hope', tmdb=123, display='Witajcie w Hope'),
+        dict(cinema='kultura', title='Witajcie w Hope (Rejs)', tags=['Rejs']),
+        dict(cinema='kultura', title='Witajcie w Hope (Kultura)', tags=['Kultura']),
+    ])
+    with TestClient(create_app(Settings(database_path=path))) as client:
+        data = client.get('/api/v1/movies').json()
+    assert data['total'] == 1
+    movie = data['movies'][0]
+    assert movie['title'] == 'Witajcie w Hope'
+    assert movie['screening_count'] == 3
+    assert {s['title_raw'] for s in movie['screenings']} == {
+        'Witajcie w Hope', 'Witajcie w Hope (Rejs)', 'Witajcie w Hope (Kultura)',
+    }
+    assert {'Rejs', 'Kultura'} <= {tag for s in movie['screenings'] for tag in s['tags']}
+
+
+def test_rejs_as_film_title_or_substantive_suffix_is_not_removed():
+    assert clean_title('Rejs') == 'Rejs'
+    assert clean_title('Film (Rejs do domu)') == 'Film (Rejs do domu)'
