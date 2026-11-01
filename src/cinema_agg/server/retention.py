@@ -17,6 +17,20 @@ KEEP_DAYS = 2
 BATCH = 200
 
 
+def backlog(engine: Engine, now: int) -> dict[str, int | None]:
+    """Read-only visibility of bodies awaiting their next bounded pass."""
+    with engine.connect() as db:
+        row = db.execute(
+            text(
+                "SELECT count(*),min(i.generated_at_ms) FROM screenings s "
+                "JOIN imports i ON i.id=s.snapshot_id WHERE i.generated_at_ms<:cutoff "
+                "AND i.id!=(SELECT id FROM imports ORDER BY generated_at_ms DESC LIMIT 1)"
+            ),
+            {"cutoff": now - KEEP_DAYS * DAY},
+        ).one()
+    return {"pending_rows": int(row[0]), "oldest_pending_ms": row[1]}
+
+
 def busy(db: Connection) -> bool:
     return bool(
         db.execute(

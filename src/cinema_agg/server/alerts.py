@@ -33,6 +33,13 @@ DELIVERY_START_BUDGET_SECONDS = 30  # Leave headroom within the60s oneshot limit
 def format_alert_message(issue: str, data: dict[str, Any]) -> str:
     # Plain text: provider titles/underscores must not break Telegram Markdown.
     lines = [f"CINEMA PILOT: {issue}", ISSUE_HELP.get(issue, "Unknown issue")]
+    if issue == "latest_refresh_failed_or_partial" and data.get("refresh", {}).get(
+        "listing_uncertainty_only"
+    ):
+        lines = [
+            "CINEMA PILOT: schedule listings need verification",
+            "Current refreshes are saving updates; previously listed screenings are now absent from some responses.",
+        ]
     if issue == "horizon_refresh_attention":
         return "\n".join([*lines, *horizon_explanation(data)])[:3500]
     if issue in {
@@ -105,6 +112,15 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
 
 
 def format_resolved_message(issue: str, data: dict[str, Any]) -> str:
+    if issue == "schedule_refresh_stale" and data.get("refresh", {}).get(
+        "listing_uncertainty_only"
+    ):
+        return (
+            "CINEMA PILOT: refresh status reclassified\n"
+            "Recent batches are running and saving updates. Missing listings remain unresolved under the schedule-verification warning.\n"
+            "This is not confirmation of cancellation, an empty programme, or new verification of the retained listings.\n"
+            "Details: sudo cinema-pilot-status"
+        )
     if issue == "horizon_refresh_attention":
         return "\n".join(
             [

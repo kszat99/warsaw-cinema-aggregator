@@ -1,10 +1,28 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-10-28. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
+Updated: 2026-11-01. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
 
 This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
 
 ## Resume here
+
+### November 1 — cleanup capacity and listing uncertainty repairs
+
+Hourly30second retention passes replace the insufficient daily pass. Backlog metrics
+and six-hour eligible-backlog/three-hour stale-maintenance monitoring added; history
+and latest publications protected. Recent partial batches with only absent listings
+remain scope-verification warnings without misleading whole-collector stale/failure
+labels. Repeat empty counts visible; old source data not rewritten as verified empty.
+Amondo matches exact show/organiser/start; genuine duplicate events get specific
+diagnostics without guessed counts. Full525tests plus final19focused tests, types,
+lint/source scan and wheel checks passed. Disposable copy preserved all27,108source
+revisions/protected counts and cleared46,070duplicate rows. See docs/repairs-2026-11-01.md
+for deployment evidence. No frontend changes; proceed to design after live checks.
+Deployed18:03:04CET in11.25seconds;95assets match/schema unchanged. Hourly timer
+active; live46,070-row backlog cleared, history retained. API200, healthy worker,
+eight timers, real evaluator/heartbeat, no failed units or missed/overdue checks.
+Scope uncertainty and existing DB size warning remain explicit; no fake recovery
+of missing listings. Ready to proceed with overall site/interaction design.
 
 ### October 28 — focused collection repairs
 

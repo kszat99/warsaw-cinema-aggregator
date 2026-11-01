@@ -23,6 +23,7 @@ from .schedule_sources import SCHEDULE_CINEMAS
 from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
 from .settings import Settings
+from .refresh_health import listing_uncertainty_only
 
 MINUTE = 60_000
 
@@ -59,6 +60,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             )
             retention = dict(retention_row) if retention_row else None
             require_schema(db)
+            if retention is not None:
+                from .retention import backlog
+
+                retention.update(backlog(engine, now))
             seat_incidents = incidents(db, now)
             worker = dict(
                 db.execute(
@@ -171,6 +176,23 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                             count=repair["count"],
                             repaired_at_ms=repair["finished_at_ms"],
                             repair_run_id=repair["id"],
+                        )
+                    elif scope["outcome"] == "empty_unconfirmed":
+                        history = db.execute(
+                            text(
+                                "SELECT count(*),min(observed_at_ms) FROM fetch_results "
+                                "WHERE cinema_id=:cinema AND target_date=:day "
+                                "AND outcome='empty_unconfirmed' AND observed_at_ms>=:since"
+                            ),
+                            {
+                                "cinema": scope["cinema_id"],
+                                "day": scope["target_date"],
+                                "since": now - 3 * 86400000,
+                            },
+                        ).one()
+                        scope.update(
+                            empty_responses_3days=history[0],
+                            first_empty_at_ms=history[1],
                         )
                 if (
                     len(scopes) == latest["planned_scopes"]
@@ -411,7 +433,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
     issues = []
     if retention and (
         retention["status"] == "failed"
-        or now - retention["finished_at_ms"] > 27 * 60 * MINUTE
+        or now - retention["finished_at_ms"] > 3 * 60 * MINUTE
+        or (
+            retention.get("oldest_pending_ms") is not None
+            and now - retention["oldest_pending_ms"] > 54 * 60 * MINUTE
+        )
     ):
         issues.append("snapshot_retention_attention")
     if films["status"] not in {"not_started", "running", "complete"} or (
@@ -453,7 +479,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         issues.append("notification_backlog_stale")
     if heartbeat_age is None or heartbeat_age > 120:
         issues.append("worker_heartbeat_stale")
-    if refresh_age is None or refresh_age > 7 * 60:
+    uncertain_listings = listing_uncertainty_only(latest, scopes, now)
+    if (refresh_age is None or refresh_age > 7 * 60) and not uncertain_listings:
         issues.append("schedule_refresh_stale")
     informational_partial = bool(
         latest
@@ -600,6 +627,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             "cooldown_until_ms": worker["cooldown_until_ms"],
         },
         "refresh": {
+            "listing_uncertainty_only": uncertain_listings,
             "last_success_age_minutes": refresh_age,
             "last_success_at_ms": success,
             "latest": None if latest is None else dict(latest),
@@ -788,7 +816,7 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
-    "snapshot_retention_attention": "Snapshot cleanup failed or has not completed a maintenance attempt in 27 hours. Seat history is preserved. Check: sudo journalctl -u cinema-snapshot-retention -n 30 --no-pager",
+    "snapshot_retention_attention": "Snapshot cleanup failed, has not run in 3 hours, or eligible bodies have waited over 6 hours. Seat history is preserved. Check: sudo journalctl -u cinema-snapshot-retention -n 30 --no-pager",
     "database_size_warning": "Database reached the 256MiB early-warning threshold. "
     "Offsite snapshots remain allowed up to512MiB; review growth before reaching "
     "that limit. This is not a disk-full warning.",
@@ -907,6 +935,7 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
     repairs = [s for s in scopes if s.get("repaired_at_ms")]
     accepted = sum(s["outcome"] == "accepted" for s in scopes)
     elapsed = sum(s["outcome"] == "day_elapsed_retained" for s in scopes)
+    uncertain_only = refresh.get("listing_uncertainty_only", False)
     lines = [
         "Schedule refresh = updating movie times, not checking seats.",
         f"Latest run: {latest.get('status', 'missing')} at "
@@ -946,6 +975,10 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
                 f"{scope['original_outcome']} repaired at "
                 + local_time(scope["repaired_at_ms"])
             )
+    if uncertain_only:
+        lines.append(
+            "Refresh is running and saving updates. Remaining issues are unconfirmed missing listings, not a stopped collector."
+        )
     if latest.get("error_type"):
         lines.append(
             "Interruption cause: "
@@ -987,6 +1020,10 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
                 if scope["previous_count"] == 0
                 else "Empty response is unconfirmed; previous schedule retained."
             )
+            if scope.get("empty_responses_3days"):
+                lines.append(
+                    f"Empty responses in last 3 days: {scope['empty_responses_3days']}; first seen {local_time(scope.get('first_empty_at_ms'))}. Listing disappearance is not proof of cancellation."
+                )
         elif scope["outcome"] == "day_elapsed_retained":
             lines.append(
                 "All previously known screening starts for today have passed; "
@@ -1045,6 +1082,9 @@ def render(data: dict[str, Any]) -> str:
     if retention:
         lines.append(
             f"Snapshot retention: {retention['status']} | last attempt {local_time(retention['finished_at_ms'])} | removed rows {retention['removed_rows']}"
+        )
+        lines.append(
+            f"  Eligible rows awaiting hourly cleanup: {retention.get('pending_rows', 'unknown')}; oldest publication {local_time(retention.get('oldest_pending_ms'))}"
         )
     for issue in data["issues"]:
         lines.append(f"  [{issue}] {ISSUE_HELP[issue]}")

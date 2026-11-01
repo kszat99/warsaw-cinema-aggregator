@@ -110,3 +110,26 @@ def test_same_show_on_two_dates_creates_independent_jobs(engine):
         rows=db.execute(text("SELECT starts_at_ms,state,count(*) FROM seat_jobs WHERE cinema_id='amondo' GROUP BY starts_at_ms,state")).all()
     assert len(rows)==2
     assert all(state=='pending' and count>0 for _,state,count in rows)
+
+
+def test_same_clock_time_from_other_show_is_not_an_ambiguous_match():
+    payloads = responses()
+    other = json.loads(json.dumps(payloads[0][0]))
+    other["id"] = "999"
+    other["show"]["id"] = "other"
+    payloads[0].append(other)
+    result, calls = run(payloads)
+    assert result["outcome"] == "success"
+    assert len(calls) == 3
+
+
+def test_two_real_event_ids_remain_ambiguous_with_an_actionable_cause():
+    payloads = responses()
+    other = json.loads(json.dumps(payloads[0][0]))
+    other["id"] = "999"
+    payloads[0].append(other)
+    result, calls = run(payloads)
+    assert result["outcome"] == "data_validation_error"
+    assert "Multiple booking events" in result["diagnostics"]["reason"]
+    assert result["diagnostics"]["matching_event_ids"] == ["123", "999"]
+    assert len(calls) == 1 and result["available"] is None

@@ -75,7 +75,11 @@ def test_partial_refresh_with_only_unknown_empty_date_is_informational(engine, t
         db.execute(text("UPDATE fetch_results SET previous_count=1 WHERE cinema_id='ujazdowski'"))
     data = report(tmp_path/'seats.sqlite3', NOW+MINUTE)
     assert 'latest_refresh_failed_or_partial' in data['issues']
-    assert 'schedule_refresh_stale' in data['issues']
+    assert 'schedule_refresh_stale' not in data['issues']
+    assert data['refresh']['listing_uncertainty_only']
+    # A later stopped collector must still age into a stale-refresh alert.
+    old = report(tmp_path/'seats.sqlite3', NOW+8*60*MINUTE)
+    assert 'schedule_refresh_stale' in old['issues']
 
 
 def test_backup_validation_and_age(tmp_path):

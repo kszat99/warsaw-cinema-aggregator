@@ -70,8 +70,15 @@ def main() -> None:
                 return result
 
         result = asyncio.run(refresh())
+        from .refresh_health import completion_result
+
+        result = completion_result(path, result, now_ms())
         print(json.dumps(result), flush=True)
-        if result["status"] not in {"complete", "complete_after_repair"}:
+        if result["status"] not in {
+            "complete",
+            "complete_after_repair",
+            "completed_with_listing_uncertainty",
+        }:
             raise SystemExit(1)
 
 

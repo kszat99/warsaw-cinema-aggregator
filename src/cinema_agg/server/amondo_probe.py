@@ -95,7 +95,11 @@ def probe(
                         "starts_at": start.isoformat(),
                     }
                 )
-            if int(start.timestamp() * 1000) == starts_at_ms:
+            if (
+                int(start.timestamp() * 1000) == starts_at_ms
+                and str(event.get("show", {}).get("id")) == show_id
+                and str(event.get("organizer", {}).get("id")) == "1772"
+            ):
                 matches.append(event)
         if not matches:
             result["outcome"] = "listing_absent"
@@ -129,7 +133,11 @@ def probe(
             else:
                 return result
         elif len(matches) != 1:
-            raise ValueError("Ambiguous screening identity")
+            details.update(
+                reason="Multiple booking events match the same show and start; hall or ticket variant is ambiguous",
+                matching_event_ids=[str(e.get("id"))[:12] for e in matches[:5]],
+            )
+            return result
         else:
             event = matches[0]
             event_id = str(event["id"])

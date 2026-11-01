@@ -211,3 +211,15 @@ def test_two_day_boundary_keeps_recent_bodies_and_preserves_expired_history(engi
             ).total
             == 1
         )
+
+
+def test_backlog_is_visible_and_later_passes_catch_up(engine):
+    publish(engine, NOW - 3 * DAY, count=450)
+    publish(engine, NOW)
+    assert retention.backlog(engine, NOW)["pending_rows"] == 450
+    result = retention.run(engine, NOW, apply=True)
+    assert result["removed_rows"] == 450
+    assert retention.backlog(engine, NOW) == {
+        "pending_rows": 0,
+        "oldest_pending_ms": None,
+    }
