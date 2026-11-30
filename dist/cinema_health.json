@@ -1,120 +1,120 @@
 {
-  "generated_at": "2026-11-29T10:27:25.929442",
+  "generated_at": "2026-11-30T08:15:35.022879",
   "threshold_days": 3,
   "alerts": [],
   "cinemas": {
     "wisla": {
       "name": "Novekino Wisła",
       "adapter": "novekino",
-      "screenings": 93,
+      "screenings": 88,
       "zero_streak": 0
     },
     "atlantic": {
       "name": "Novekino Atlantic",
       "adapter": "novekino",
-      "screenings": 73,
+      "screenings": 59,
       "zero_streak": 0
     },
     "muranow": {
       "name": "Kinomuranów",
       "adapter": "muranow",
-      "screenings": 34,
+      "screenings": 15,
       "zero_streak": 0
     },
     "luna": {
       "name": "Kino Luna",
       "adapter": "bilety24",
-      "screenings": 190,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "elektronik": {
       "name": "Kino Elektronik",
       "adapter": "bilety24",
-      "screenings": 52,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "kinoteka": {
       "name": "Kinoteka",
       "adapter": "kinoteka",
-      "screenings": 215,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1074": {
       "name": "Cinema City Arkadia",
       "adapter": "cinema_city",
-      "screenings": 430,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1061": {
       "name": "Cinema City Bemowo",
       "adapter": "cinema_city",
-      "screenings": 288,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1060": {
       "name": "Cinema City Sadyba",
       "adapter": "cinema_city",
-      "screenings": 25,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1070": {
       "name": "Cinema City Galeria Mokotów",
       "adapter": "cinema_city",
-      "screenings": 388,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1068": {
       "name": "Cinema City Promenada",
       "adapter": "cinema_city",
-      "screenings": 349,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1096": {
       "name": "Cinema City Galeria Północna (Białołęka)",
       "adapter": "cinema_city",
-      "screenings": 302,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "1069": {
       "name": "Cinema City Janki",
       "adapter": "cinema_city",
-      "screenings": 283,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "0040": {
       "name": "Multikino Młociny",
       "adapter": "multikino",
-      "screenings": 279,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "0013": {
       "name": "Multikino Złote Tarasy",
       "adapter": "multikino",
-      "screenings": 203,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "0052": {
       "name": "Multikino Reduta",
       "adapter": "multikino",
-      "screenings": 183,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "0024": {
       "name": "Multikino Targówek",
       "adapter": "multikino",
-      "screenings": 320,
-      "zero_streak": 0
+      "screenings": 0,
+      "zero_streak": 1
     },
     "0025": {
       "name": "Multikino Wola Park",
       "adapter": "multikino",
-      "screenings": 179,
+      "screenings": 13,
       "zero_streak": 0
     },
     "57": {
       "name": "Helios Blue City",
       "adapter": "helios",
-      "screenings": 62,
+      "screenings": 61,
       "zero_streak": 0
     },
     "iluzjon": {
@@ -126,40 +126,40 @@
     "kultura": {
       "name": "Kino Kultura",
       "adapter": "kultura",
-      "screenings": 36,
+      "screenings": 28,
       "zero_streak": 0
     },
     "amondo": {
       "name": "Kino Amondo",
       "adapter": "amondo",
-      "screenings": 23,
+      "screenings": 21,
       "zero_streak": 0
     },
     "ujazdowski": {
       "name": "Kino Ujazdowski",
       "adapter": "ujazdowski",
-      "screenings": 33,
+      "screenings": 32,
       "zero_streak": 0
     }
   },
   "adapters": {
     "amondo": {
-      "screenings": 23,
+      "screenings": 21,
       "cinemas": [
         "amondo"
       ],
       "zero_streak": 0
     },
     "bilety24": {
-      "screenings": 242,
+      "screenings": 0,
       "cinemas": [
         "luna",
         "elektronik"
       ],
-      "zero_streak": 0
+      "zero_streak": 1
     },
     "cinema_city": {
-      "screenings": 2065,
+      "screenings": 0,
       "cinemas": [
         "1074",
         "1061",
@@ -169,10 +169,10 @@
         "1096",
         "1069"
       ],
-      "zero_streak": 0
+      "zero_streak": 1
     },
     "helios": {
-      "screenings": 62,
+      "screenings": 61,
       "cinemas": [
         "57"
       ],
@@ -186,21 +186,21 @@
       "zero_streak": 0
     },
     "kinoteka": {
-      "screenings": 215,
+      "screenings": 0,
       "cinemas": [
         "kinoteka"
       ],
-      "zero_streak": 0
+      "zero_streak": 1
     },
     "kultura": {
-      "screenings": 36,
+      "screenings": 28,
       "cinemas": [
         "kultura"
       ],
       "zero_streak": 0
     },
     "multikino": {
-      "screenings": 1164,
+      "screenings": 13,
       "cinemas": [
         "0040",
         "0013",
@@ -211,14 +211,14 @@
       "zero_streak": 0
     },
     "muranow": {
-      "screenings": 34,
+      "screenings": 15,
       "cinemas": [
         "muranow"
       ],
       "zero_streak": 0
     },
     "novekino": {
-      "screenings": 166,
+      "screenings": 147,
       "cinemas": [
         "wisla",
         "atlantic"
@@ -226,7 +226,7 @@
       "zero_streak": 0
     },
     "ujazdowski": {
-      "screenings": 33,
+      "screenings": 32,
       "cinemas": [
         "ujazdowski"
       ],
