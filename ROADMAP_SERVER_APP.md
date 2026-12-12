@@ -1,19 +1,19 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated 2026-12-12 · **Next step — establish a reproducible release baseline.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
+Updated 2026-12-12 · **Next step — reconcile health reports with operational alerts.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
 
 ## Resume here
 
 Follow A–F below for current priorities. Section 11 retains the original engineering acceptance criteria. Earlier dated entries describe what was true at the time. Record measurements, failures and recovery evidence for the L2/support portfolio as work progresses.
 
-### A. Reproduce the deployed release first
+### A. Release baseline established
 
-- [ ] **Start here.** Inventory the branch, working tree, installed package, deployed units and migration head. Identify the source, tests, prototype and documentation required to rebuild. Separate generated outputs, private captures, credentials and local state. Preserve existing edits.
-- [ ] Review the changes for secrets, commit in logical groups and verify the development branch is backed up remotely. Keep the public site's separate main checkout intact.
-- [ ] Reproduce the CI checks. Review the ten loop-variable warnings in film enrichment, resolve the remaining backend lint findings and track dependency deprecations. Run offline tests, strict types, wheel installation and migration checks from a fresh checkout.
-- [ ] Record the source commit, wheel digest, schema revision and rollback package for each release. Compare the rebuilt package with the installed files and explain any differences before deploying.
+- [x] Inventory the branch, working tree, installed package, deployed units and migration head. Identify the source, tests, prototype and documentation required to rebuild. Separate generated outputs, private captures, credentials and local state. Preserve existing edits.
+- [x] Review the changes for secrets, commit in logical groups and verify the development branch is backed up remotely. Keep the public site's separate main checkout intact.
+- [x] Reproduce the CI checks. Review the ten loop-variable warnings in film enrichment, resolve the remaining backend lint findings and track dependency deprecations. Run offline tests, strict types, wheel installation and migration checks from a fresh checkout.
+- [x] Record the source commit, wheel digest, schema revision and rollback package for each release. Compare the rebuilt package with the installed files and explain any differences before deploying.
 
-**Done when** a fresh checkout can reproduce the running features and migrations without relying on untracked files. Save the build, test and rollback evidence.
+[Release evidence and repeatable checks](docs/release-baseline.md) cover the deployed source match, remote branch backup, verified rollback wheel, clean builds and migration tests. The candidate is pending deployment. Production still uses the older certifi and soupsieve versions. Include the locked environment in the deployment and rollback plan because the guarded wheel updater skips dependencies.
 
 ### B. Make current health actionable
 
