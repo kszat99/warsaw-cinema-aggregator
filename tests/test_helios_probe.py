@@ -28,6 +28,18 @@ LOCK = "29621ded-4123-4c98-a21e-50cc429bfb09"
 START = int(datetime.fromisoformat("2026-10-02T21:00:00+02:00").timestamp() * 1000)
 
 
+@pytest.mark.parametrize("phase_message,expected", [
+    (dict(code=420, message="Nie znaleziono seansu"), "screening_missing"),
+    (dict(code=999, message="Other problem"), "upstream_error"),
+])
+def test_explicit_missing_screening_requests_verification(phase_message, expected):
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(404, json=dict(error=phase_message))
+    )) as client:
+        result = probe(client, EVENT, START)
+    assert result["outcome"] == expected
+
+
 def run(mode="ok"):
     def handler(request):
         assert request.method == "GET"

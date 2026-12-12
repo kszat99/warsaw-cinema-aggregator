@@ -138,6 +138,7 @@ class PosterService:
 def film_title(title: str) -> str:
     """Strip known exhibition labels, preserving substantive title/subtitle words."""
     title = html.unescape(title)
+    title = re.sub(r"^(?:Villeneuve|Tilda Filmgoing|Poranek dla dzieci)\s*:\s*", "", title, flags=re.I)
     title = re.sub(r"\s*[-–]\s*wersja rozszerzona(?:\s+Infinity Vision)?\s*$", "", title, flags=re.I)
     title = re.sub(r"\s*\[(?:english friendly|pokaz z prelekcją)\]\s*$", "", title, flags=re.I)
     title = re.sub(r"\(\s*(?:19\d{2}|20\d{2}|Kultura|Rejs|Mała Sala|Duża Sala|Sala [A-D])\s*\)", "", title, flags=re.I)

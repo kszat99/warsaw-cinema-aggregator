@@ -1,5 +1,7 @@
 import os
+import shutil
 import sqlite3
+from types import SimpleNamespace
 
 from sqlalchemy import text
 
@@ -74,7 +76,8 @@ def test_partial_refresh_with_only_unknown_empty_date_is_informational(engine, t
     with engine.begin() as db:
         db.execute(text("UPDATE fetch_results SET previous_count=1 WHERE cinema_id='ujazdowski'"))
     data = report(tmp_path/'seats.sqlite3', NOW+MINUTE)
-    assert 'latest_refresh_failed_or_partial' in data['issues']
+    assert 'schedule_listing_uncertainty' in data['issues']
+    assert 'latest_refresh_failed_or_partial' not in data['issues']
     assert 'schedule_refresh_stale' not in data['issues']
     assert data['refresh']['listing_uncertainty_only']
     # A later stopped collector must still age into a stale-refresh alert.
@@ -93,7 +96,10 @@ def test_backup_validation_and_age(tmp_path):
     assert backup_health(tmp_path, NOW)['status'] == 'invalid'
 
 
-def test_healthy_idle_worker_and_fresh_refresh(engine, tmp_path):
+def test_healthy_idle_worker_and_fresh_refresh(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(
+        total=40 * 1024**3, used=10 * 1024**3, free=30 * 1024**3,
+    ))
     with engine.begin() as db:
         db.execute(text('UPDATE seat_worker_status SET heartbeat_ms=:now'), {'now': NOW})
         db.execute(text("INSERT INTO fetch_runs(id,started_at_ms,finished_at_ms,status) "

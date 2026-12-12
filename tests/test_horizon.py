@@ -1,10 +1,11 @@
 import asyncio
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import text
 
 from cinema_agg.server.alerts import format_alert_message
+from cinema_agg.server.catalog import date_catalog
 from cinema_agg.server.collector import collect
 from cinema_agg.server.database import database_engine
 from cinema_agg.server.horizon import (
@@ -81,6 +82,39 @@ def test_unknown_empty_future_date_is_not_confirmed_empty_or_fake_data(tmp_path)
     assert result["snapshot_id"] is None
     assert result["scope_issues"] == []
     assert len(page(path).screenings) == 1
+
+
+def test_confirmed_closure_only_replaces_its_own_future_scope(tmp_path):
+    path = setup(tmp_path, [
+        row(cinema="ujazdowski", day=DAY, title="Stale"),
+        row(cinema="ujazdowski", day="2026-10-02", title="Another date"),
+        row(cinema="kinoteka", day=DAY, title="Another cinema"),
+    ])
+    closure = {**scope(outcome="confirmed_closed", count=0), "cinema_id": "ujazdowski",
+               "observed_at_ms": NOW}
+    result = publish_horizon(path, [], [closure], NOW)
+    assert result["accepted_scopes"] == 1
+    assert result["scope_issues"] == []
+    assert {r.title_raw for r in page(path).screenings} == {"Another date", "Another cinema"}
+    engine = database_engine(path, readonly=True)
+    try:
+        calendar = date_catalog(
+            engine, snapshot_id=None, start_date=date.fromisoformat(DAY),
+            days=1, cinema_id="ujazdowski", now=NOW,
+        )
+        published = calendar.dates[0].cinemas[0]
+        assert published.verification == "verified"
+        assert published.published_fetch_outcome == "confirmed_closed"
+        assert published.stored_screenings == 0
+    finally:
+        engine.dispose()
+    with sqlite3.connect(path) as db:
+        assert db.execute(
+            "SELECT outcome,count,previous_count FROM horizon_scope_attempts"
+        ).fetchone() == ("confirmed_closed", 0, 1)
+        assert db.execute(
+            "SELECT count(*) FROM screenings WHERE title_raw='Stale'"
+        ).fetchone() == (1,)
 
 
 def test_midnight_rollover_protects_new_tomorrow(tmp_path):
@@ -225,3 +259,41 @@ def test_running_retry_does_not_claim_recovery(tmp_path):
         "horizon_refresh_attention", {"horizon": horizon_health(path, NOW)}
     )
     assert "20" in message and "condition cleared" in message
+
+
+def test_invalid_retry_scope_does_not_abort_other_cinemas(tmp_path, monkeypatch):
+    from cinema_agg.server import horizon
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(sys.modules, "fcntl", SimpleNamespace(
+        LOCK_EX=2, LOCK_NB=4, flock=lambda *args: None,
+    ))
+
+    target = datetime.now(horizon.WARSAW).date() + timedelta(days=2)
+    bad = dict(cinema_id="kinoteka", target_date=str(target), outcome="fetch_error", previous_count=0)
+    good = dict(cinema_id="kultura", target_date=str(target), outcome="fetch_error", previous_count=0)
+    state = dict(status="partial", started_at_ms=horizon.now_ms(),
+                 scope_issues=[bad, good], scopes=[bad.copy(), good.copy()], accepted_scopes=0)
+    calls = []
+
+    async def fetch(cinema, day):
+        calls.append(cinema)
+        return [row(cinema="wrong" if cinema == "kinoteka" else cinema, day=str(day))]
+
+    async def wait(seconds):
+        pass
+
+    def publish(path, fresh, scopes, now):
+        assert fresh[0].cinema_id == "kultura"
+        return dict(accepted_scopes=1, scope_issues=[], snapshot_id=None)
+
+    monkeypatch.setattr(horizon, "horizon_health", lambda *args: state)
+    monkeypatch.setattr(horizon, "make_fetch", lambda *args, **kwargs: fetch)
+    monkeypatch.setattr(horizon.asyncio, "sleep", wait)
+    monkeypatch.setattr(horizon, "publish_horizon", publish)
+    result = asyncio.run(horizon.retry_failed_scopes(tmp_path / "main.sqlite3"))
+    assert result["repaired_scopes"] == 1
+    assert calls == ["kinoteka", "kultura"]
+    assert state["scope_issues"] == [bad]
+    assert state["scope_retries"][f"kinoteka|{target}"]["outcome"] == "scope_mismatch"

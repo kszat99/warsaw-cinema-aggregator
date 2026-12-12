@@ -19,9 +19,10 @@ import httpx
 from .database import database_engine, require_schema
 from .offsite_b2 import B2
 
-MAX_DATABASE = 512 * 1024**2
-WARN_STORAGE = 1024**3
-STOP_STORAGE = 2 * 1024**3
+WARN_DATABASE = 768 * 1024**2
+MAX_DATABASE = 1024**3
+WARN_STORAGE = 3 * 1024**3
+STOP_STORAGE = 4 * 1024**3
 TAG = "cinema-pilot-v1"
 
 

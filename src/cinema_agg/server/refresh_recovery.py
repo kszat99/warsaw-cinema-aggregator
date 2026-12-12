@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from .collector import Fetch, collect
 from .database import database_engine
+from .schedule_sources import SUCCESSFUL_OUTCOMES
 
 TRANSIENT = {
     "ConnectError",
@@ -44,7 +45,7 @@ async def repair_transient_scopes(
         s
         for s in scopes
         if not (
-            s["outcome"] in {"accepted", "day_elapsed_retained"}
+            s["outcome"] in SUCCESSFUL_OUTCOMES
             or (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
         )
     ]

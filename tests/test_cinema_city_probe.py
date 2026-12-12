@@ -24,7 +24,7 @@ def client(statuses=None, code=200, reserved=1, event=12345):
         assert request.headers['uuid'] == requests[0].headers['uuid']
         if len(requests) == 1:
             return httpx.Response(code, json={'presentation': {
-                'id':event, 'venueId':1074, 'seatplanId':10, 'venueTypeId':1,
+                'id':event, 'locationId':1074, 'venueId':1074, 'seatplanId':10, 'venueTypeId':1,
                 'isReserved':reserved, 'isTicketingAllowedDuringSaleWindow':True}})
         if 'seatplanV2' in request.url.path:
             assert request.method == 'POST'
@@ -105,3 +105,15 @@ def test_readiness_uses_catalog_id_and_normalizes_local_times(monkeypatch):
     assert seen == ['1074']
     assert result['outcome']=='success'
     assert '+' in result['starts_at']
+
+
+def test_expected_cinema_uses_location_not_hall_id_and_stops_before_seat_requests():
+    c, requests=client()
+    with c:
+        result=probe(c,URL,expected_cinema="1096")
+    assert result["outcome"]=="invalid_data"
+    assert result["reason"]=="presentation_venue_mismatch"
+    assert len(requests)==1
+    c, requests=client()
+    with c:
+        assert probe(c,URL,expected_cinema="1074")["outcome"]=="success"

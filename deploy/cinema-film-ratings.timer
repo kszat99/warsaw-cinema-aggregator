@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll paced film rating jobs without fetching on page views
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=61s
+AccuracySec=1s
+Unit=cinema-film-ratings.service
+
+[Install]
+WantedBy=timers.target

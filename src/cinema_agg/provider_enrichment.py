@@ -36,7 +36,7 @@ class ProviderFilmService(FilmDetailService):
             ):
                 raise ValueError("Unapproved provider page")
             response = await client.get(url, follow_redirects=False)
-            await asyncio.sleep(1)
+            await asyncio.sleep(3 if provider == "tecza" else 1)
             if response.status_code in {301, 302, 303, 307, 308}:
                 url = urljoin(url, response.headers.get("Location", ""))
                 continue

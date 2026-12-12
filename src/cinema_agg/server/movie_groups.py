@@ -14,7 +14,7 @@ from sqlalchemy import Engine
 from ..posters import film_title, title_key
 from .contracts import ScreeningView, SnapshotView
 from .public_contracts import FilmView
-from .public_projection import film_view, public_url
+from .public_projection import confirmed_tmdb_id, film_view, public_url
 from .repository import screenings_page
 
 
@@ -105,8 +105,26 @@ def director_key(value: str) -> str:
     )
 
 
-def identity_index(rows: list[dict[str, Any]]) -> dict[int, tuple[str, str]]:
+def resolved_films(rows: list[dict[str, Any]]) -> dict[int, FilmView | None]:
     films = {r["ordinal"]: film_view(r) for r in rows}
+    verified = {
+        film.tmdb_id: film
+        for film in films.values()
+        if film and film.identity_status == "tmdb_verified" and film.tmdb_id
+    }
+    for row in rows:
+        tmdb_id = confirmed_tmdb_id(row)
+        target = verified.get(tmdb_id) if tmdb_id else None
+        film = films[row["ordinal"]]
+        if target and (not film or film.identity_status == "provisional"):
+            # Preserve the screening's own runtime in its screening response.
+            films[row["ordinal"]] = target
+    return films
+
+
+def identity_index(
+    rows: list[dict[str, Any]], films: dict[int, FilmView | None]
+) -> dict[int, tuple[str, str]]:
     known: dict[int, list[FilmView]] = defaultdict(list)
     provisional: dict[str, list[FilmView]] = defaultdict(list)
     for film in films.values():
@@ -254,6 +272,7 @@ def movies_page(
     cinema_id: str | None = None,
     cinema_ids: list[str] | None = None,
     q: str | None = None,
+    film_id: str | None = None,
     now: int | None = None,
 ) -> MoviePage:
     indexed: dict[str, list[dict[str, Any]]] = {}
@@ -268,11 +287,14 @@ def movies_page(
         nonlocal identities, chosen, revision
         if len(all_rows) > 10000:
             raise GroupingTooLarge
-        identities = identity_index(all_rows)
+        films = resolved_films(all_rows)
+        identities = identity_index(all_rows, films)
         for row in all_rows:
-            if film := film_view(row):
+            if film := films[row["ordinal"]]:
                 metadata[identities[row["ordinal"]][0]].append(film)
         for row in matched:
+            if film_id and not any(f.id == film_id for f in metadata[identities[row["ordinal"]][0]]):
+                continue
             indexed.setdefault(identities[row["ordinal"]][0], []).append(row)
         # Rows are ordered by start/ordinal; group ordering is earliest matching start.
         membership = [
@@ -374,7 +396,7 @@ def movies_page(
         collection=page.collection,
         grouping_revision=revision or hashlib.sha256(b"empty").hexdigest(),
         total=len(indexed),
-        total_screenings=page.total,
+        total_screenings=sum(len(rows) for rows in indexed.values()),
         limit=limit,
         offset=offset,
         next_offset=offset + limit if offset + limit < len(indexed) else None,

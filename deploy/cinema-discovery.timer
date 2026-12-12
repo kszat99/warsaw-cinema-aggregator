@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll durable discovery jobs with shared TMDB pacing
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=61s
+AccuracySec=1s
+Unit=cinema-discovery.service
+
+[Install]
+WantedBy=timers.target

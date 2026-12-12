@@ -23,9 +23,9 @@ from .collector import WARSAW, collect, make_fetch, now_ms, scope_matches
 from .contracts import LegacyScreening, LegacySnapshot
 from .database import database_engine, migrate
 from .importer import prepare_snapshot, store_prepared_snapshot
-from .repository import screenings_page
 from .publication_evidence import horizon_attempts, publish
-from .schedule_sources import SCHEDULE_CINEMAS
+from .repository import screenings_page
+from .schedule_sources import CONFIRMED_CLOSED, SCHEDULE_CINEMAS, VERIFIED_OUTCOMES
 from .settings import Settings
 
 STATUS_FILE = "horizon-status.json"
@@ -109,7 +109,7 @@ def publish_horizon(
         incoming = grouped.get((venue, day), [])
         current = {**scope, "previous_count": len(previous)}
         evidence.append(current)
-        if scope["outcome"] != "accepted":
+        if scope["outcome"] not in VERIFIED_OUTCOMES:
             if scope["outcome"] != "empty_unconfirmed" or previous:
                 issues.append(
                     {
@@ -120,10 +120,11 @@ def publish_horizon(
                     }
                 )
             continue
-        if (
-            not incoming
-            or len(incoming) * 2 < len(previous)
-            or len(incoming) != scope["count"]
+        closed = scope["outcome"] == CONFIRMED_CLOSED
+        if closed and (venue != "ujazdowski" or incoming or scope["count"] != 0):
+            raise ValueError("Conflicting closure evidence in staged publication")
+        if not closed and (
+            not incoming or len(incoming) * 2 < len(previous) or len(incoming) != scope["count"]
         ):
             current["outcome"] = (
                 "count_drop_quarantined"
@@ -157,6 +158,8 @@ def publish_horizon(
         for r in rows
         if today - timedelta(days=1) <= r.starts_at.astimezone(WARSAW).date() <= last
     ]
+    if not rows:
+        raise ValueError("Refusing to replace the entire schedule with an empty snapshot.")
     data = LegacySnapshot(generated_at=datetime.now(UTC), screenings=rows)
     prepared = prepare_snapshot(data, data.model_dump_json().encode(), "Europe/Warsaw")
     engine = database_engine(path, readonly=False)
@@ -211,11 +214,19 @@ async def retry_failed_scopes(path: Path) -> dict[str, Any]:
     if state.get("status") != "partial":
         return {"repaired_scopes": 0, "status": state.get("status")}
     issues = state.get("scope_issues", [])
+    now = now_ms()
+    retries = state.setdefault("scope_retries", {})
     eligible = [
-        s for s in issues if s["outcome"] in {"fetch_error", "timeout", "http_error"}
-    ]
-    if len(eligible) > 5:
-        raise ValueError("Too many failed scopes for bounded repair")
+        s
+        for s in issues
+        if s["outcome"] in {"fetch_error", "timeout", "http_error", "empty_unconfirmed"}
+        and retries.get(s["cinema_id"] + "|" + s["target_date"], {}).get("attempts", 0)
+        < 3
+        and retries.get(s["cinema_id"] + "|" + s["target_date"], {}).get(
+            "next_at_ms", 0
+        )
+        <= now
+    ][:5]
     repaired = 0
     async with httpx.AsyncClient(
         timeout=30, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}
@@ -226,15 +237,43 @@ async def retry_failed_scopes(path: Path) -> dict[str, Any]:
             today = datetime.now(WARSAW).date()
             if not today + timedelta(days=2) <= target <= today + timedelta(days=13):
                 continue
-            fresh = await fetch_with_retry(fetch, issue["cinema_id"], target)
-            for row in fresh:
-                if not scope_matches(row, issue["cinema_id"], target):
-                    raise ValueError("Repair returned another cinema/date")
-                row.starts_at = utc_datetime(
-                    utc_milliseconds(row.starts_at, "Europe/Warsaw")
-                )
-            outcome = "accepted" if fresh else "empty_unconfirmed"
-            if not fresh and issue.get("previous_count", 0):
+            key = issue["cinema_id"] + "|" + issue["target_date"]
+            retry = retries.setdefault(key, {"attempts": 0})
+            retry.update(
+                attempts=retry["attempts"] + 1,
+                last_at_ms=now_ms(),
+                next_at_ms=now_ms() + 3600_000,
+            )
+            save_status(path, state)  # Persist the budget before network I/O.
+            if eligible.index(issue):
+                await asyncio.sleep(45)  # Same conservative inter-scope pacing.
+            try:
+                programme = await fetch_with_retry(fetch, issue["cinema_id"], target)
+            except (httpx.HTTPError, ValueError) as error:
+                retry["error_type"] = type(error).__name__
+                save_status(path, state)
+                continue  # One failing cinema must not abandon the other dates.
+            outcome: str
+            if isinstance(programme, list):
+                fresh = programme
+                outcome = "accepted" if fresh else "empty_unconfirmed"
+            else:
+                fresh = []
+                outcome = CONFIRMED_CLOSED
+            try:
+                for row in fresh:
+                    if not scope_matches(row, issue["cinema_id"], target):
+                        raise ValueError("Repair returned another cinema/date")
+                    row.starts_at = utc_datetime(
+                        utc_milliseconds(row.starts_at, "Europe/Warsaw")
+                    )
+            except ValueError:
+                retry.update(outcome="scope_mismatch", error_type="ScopeValidationError")
+                save_status(path, state)
+                continue
+            if outcome == "empty_unconfirmed" and issue.get("previous_count", 0):
+                retry["outcome"] = "empty_unconfirmed"
+                save_status(path, state)
                 continue
             scope = {
                 "cinema_id": issue["cinema_id"],
@@ -245,9 +284,16 @@ async def retry_failed_scopes(path: Path) -> dict[str, Any]:
             }
             fcntl = importlib.import_module("fcntl")
             with path.with_suffix(".refresh.lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    retry["outcome"] = "publication_busy"
+                    save_status(path, state)
+                    continue
                 result = publish_horizon(path, fresh, [scope], now_ms())
             if result["scope_issues"]:
+                retry["outcome"] = result["scope_issues"][0]["outcome"]
+                save_status(path, state)
                 continue
             for old in state["scopes"]:
                 if (
@@ -260,13 +306,18 @@ async def retry_failed_scopes(path: Path) -> dict[str, Any]:
             if result["snapshot_id"]:
                 state["snapshot_id"] = result["snapshot_id"]
             repaired += 1
-            if repaired < len(eligible):
-                await asyncio.sleep(5)
+            retry["outcome"] = outcome
+            retry.pop("error_type", None)
+            state["status"] = "partial" if state["scope_issues"] else "complete"
+            save_status(path, state)
     state["outcomes"] = dict(Counter(s["outcome"] for s in state["scopes"]))
     state["repair_finished_at_ms"] = now_ms()
     state["status"] = "partial" if state["scope_issues"] else "complete"
     if state["status"] == "complete":
-        state["last_success_at_ms"] = state["repair_finished_at_ms"]
+        # Targeted repair does not make the entire nightly cohort younger.
+        state["last_success_at_ms"] = state.get(
+            "finished_at_ms", state["started_at_ms"]
+        )
         state["previous_problem"] = False
     save_status(path, state)
     return {"repaired_scopes": repaired, "status": state["status"]}
@@ -287,6 +338,21 @@ def main() -> None:
             print(json.dumps({"event": "horizon_already_running"}), flush=True)
             return
         if args.retry_failed_scopes:
+            with path.with_suffix(".refresh.lock").open("a") as busy:
+                try:
+                    fcntl.flock(busy, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(
+                        json.dumps(
+                            {
+                                "event": "horizon_retry_deferred",
+                                "reason": "near_refresh_running",
+                            }
+                        ),
+                        flush=True,
+                    )
+                    return
+                fcntl.flock(busy, fcntl.LOCK_UN)
             print(json.dumps(asyncio.run(retry_failed_scopes(path))), flush=True)
             return
         prior = horizon_health(path, now_ms())

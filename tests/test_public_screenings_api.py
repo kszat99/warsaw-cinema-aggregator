@@ -70,6 +70,17 @@ def row_for(dataset, cinema="kinoteka", **kwargs):
     return next(r for r in page(dataset, **kwargs).screenings if r.cinema_id == cinema)
 
 
+def test_unnumbered_remaining_tickets_are_distinct_from_numeric_seat_counts(dataset):
+    add_job(dataset, cinema='luna', observations=[('availability_only', NOW-1000, None,
+        dict(mode='unnumbered',ticket_option_displayed=True,remaining_tickets=32))])
+    availability=row_for(dataset,'luna').availability
+    assert availability.capability=='booking_only'
+    assert availability.latest_valid.remaining_tickets==32
+    assert availability.latest_valid.available is None
+    assert availability.latest_valid.unavailable is None
+    assert availability.latest_valid.capacity is None
+
+
 def test_external_ticketing_exclusion_is_exact_and_preserves_history(dataset):
     add_job(dataset, observations=[("invalid_data", NOW - 1000, None, {})])
     venue, event = job_identity("kinoteka", KINOTEKA)

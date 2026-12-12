@@ -12,18 +12,26 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 
-from .backups import candidates
+from .backups import candidates, capacity_advisory
 from .database import database_engine, require_schema
+from .discovery import health as discovery_health
 from .film_enrichment import metadata_health
 from .heartbeat import evaluator_health, latest_heartbeat
 from .horizon import horizon_health
 from .issue_summary import current_issue_summary
-from .offsite import health as offsite_health
-from .schedule_sources import SCHEDULE_CINEMAS
+from .offsite import MAX_DATABASE, WARN_DATABASE, health as offsite_health
+from .refresh_health import listing_uncertainty_only
+from .ratings import health as ratings_health
+from .ticket_prices import health as prices_health
+from .schedule_sources import (
+    CONFIRMED_CLOSED,
+    SCHEDULE_CINEMAS,
+    SUCCESSFUL_OUTCOMES,
+    VERIFIED_OUTCOMES,
+)
 from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
 from .settings import Settings
-from .refresh_health import listing_uncertainty_only
 
 MINUTE = 60_000
 
@@ -107,6 +115,29 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 .first()
             )
             latest = dict(latest_row) if latest_row is not None else None
+            prior_batch = latest
+            completed_scopes = []
+            if latest and latest["status"] == "running":
+                prior = (
+                    db.execute(
+                        text(
+                            "SELECT * FROM fetch_runs WHERE status!='running' "
+                            "AND planned_scopes>=:full ORDER BY started_at_ms DESC LIMIT 1"
+                        ),
+                        {"full": 2 * len(SCHEDULE_CINEMAS)},
+                    )
+                    .mappings()
+                    .first()
+                )
+                prior_batch = dict(prior) if prior else None
+                if prior_batch:
+                    completed_scopes = [
+                        dict(r)
+                        for r in db.execute(
+                            text("SELECT * FROM fetch_results WHERE run_id=:id"),
+                            {"id": prior_batch["id"]},
+                        ).mappings()
+                    ]
             success = db.execute(
                 text(
                     "SELECT max(r.finished_at_ms) FROM fetch_runs r "
@@ -115,9 +146,9 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     "AND (status='complete' "
                     "OR (status='partial' AND r.planned_scopes=(SELECT count(*) FROM "
                     "fetch_results f WHERE f.run_id=r.id) AND EXISTS (SELECT 1 FROM "
-                    "fetch_results f WHERE f.run_id=r.id AND f.outcome='accepted') "
+                    "fetch_results f WHERE f.run_id=r.id AND f.outcome IN ('accepted','confirmed_closed')) "
                     "AND NOT EXISTS (SELECT 1 FROM fetch_results f WHERE f.run_id=r.id "
-                    "AND NOT (f.outcome IN ('accepted','day_elapsed_retained') OR "
+                    "AND NOT (f.outcome IN ('accepted','confirmed_closed','day_elapsed_retained') OR "
                     "(f.outcome='empty_unconfirmed' AND f.previous_count=0)))))"
                 ),
                 {"full": 2 * len(SCHEDULE_CINEMAS)},
@@ -142,7 +173,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             )
             if latest and latest["status"] == "partial" and latest["finished_at_ms"]:
                 for scope in scopes:
-                    if scope["outcome"] in {"accepted", "day_elapsed_retained"} or (
+                    if scope["outcome"] in SUCCESSFUL_OUTCOMES or (
                         scope["outcome"] == "empty_unconfirmed"
                         and scope["previous_count"] == 0
                     ):
@@ -150,11 +181,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     repair = (
                         db.execute(
                             text(
-                                "SELECT r.id,r.finished_at_ms,f.count "
+                                "SELECT r.id,r.finished_at_ms,f.count,f.outcome "
                                 "FROM fetch_results f "
                                 "JOIN fetch_runs r ON r.id=f.run_id "
                                 "WHERE f.cinema_id=:cinema AND f.target_date=:day "
-                                "AND f.outcome='accepted' AND r.status='complete' "
+                                "AND f.outcome IN ('accepted','confirmed_closed') AND r.status='complete' "
                                 "AND r.snapshot_id IS NOT NULL "
                                 "AND r.finished_at_ms>=:finished "
                                 "AND f.observed_at_ms>=:finished "
@@ -172,7 +203,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     if repair:
                         scope.update(
                             original_outcome=scope["outcome"],
-                            outcome="accepted",
+                            outcome=repair["outcome"],
                             count=repair["count"],
                             repaired_at_ms=repair["finished_at_ms"],
                             repair_run_id=repair["id"],
@@ -197,14 +228,14 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 if (
                     len(scopes) == latest["planned_scopes"]
                     and all(
-                        s["outcome"] in {"accepted", "day_elapsed_retained"}
+                        s["outcome"] in SUCCESSFUL_OUTCOMES
                         or (
                             s["outcome"] == "empty_unconfirmed"
                             and s["previous_count"] == 0
                         )
                         for s in scopes
                     )
-                    and any(s["outcome"] == "accepted" for s in scopes)
+                    and any(s["outcome"] in VERIFIED_OUTCOMES for s in scopes)
                 ):
                     latest.update(
                         status="complete_after_repair", original_status="partial"
@@ -412,25 +443,51 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         for p in (path.parent / "backups").glob("managed-backup-*.sqlite3.gz")
         if p.is_file() and not p.is_symlink()
     ]
+    backup_stats = {}
+    for candidate in [*backup_files, *archives, *managed_archives]:
+        try:
+            backup_stats[candidate] = candidate.stat()
+        except FileNotFoundError:
+            pass  # Compression/retention can rename files during this read.
     storage = {
         "database_bytes": path.stat().st_size,
-        "backup_bytes": sum(
-            p.stat().st_size for p in [*backup_files, *archives, *managed_archives]
+        "backup_bytes": sum(stat.st_size for stat in backup_stats.values()),
+        "managed_archive_bytes": sum(
+            backup_stats[p].st_size for p in managed_archives if p in backup_stats
         ),
-        "managed_archive_bytes": sum(p.stat().st_size for p in managed_archives),
         "managed_archives": len(managed_archives),
-        "rollback_archive_bytes": sum(p.stat().st_size for p in archives),
+        "rollback_archive_bytes": sum(
+            backup_stats[p].st_size for p in archives if p in backup_stats
+        ),
         "rollback_archives": len(archives),
         "backup_files": len(backup_files),
         "disk_free_bytes": disk.free,
         "disk_total_bytes": disk.total,
     }
-    heartbeat = latest_heartbeat(path)
+    storage.update(
+        capacity_advisory(
+            storage["backup_bytes"],
+            max(
+                (int(stat.st_mtime * 1000) for stat in backup_stats.values()), default=0
+            ),
+            now,
+        )
+    )
+    heartbeat = latest_heartbeat(path, now)
     evaluator = evaluator_health(path, now)
     offsite = offsite_health(path, now)
     horizon = horizon_health(path, now)
     films = metadata_health(path, now)
+    ratings = ratings_health(path, now)
+    prices = prices_health(path, now)
+    discovery = discovery_health(path, now)
     issues = []
+    if discovery["status"] == "attention":
+        issues.append("discovery_attention")
+    if ratings["status"] == "attention":
+        issues.append("ratings_enrichment_attention")
+    if prices["status"] == "attention":
+        issues.append("ticket_prices_attention")
     if retention and (
         retention["status"] == "failed"
         or now - retention["finished_at_ms"] > 3 * 60 * MINUTE
@@ -454,10 +511,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         issues.append("offsite_backup_attention")
     if disk.free < max(1024**3, disk.total * 0.15):
         issues.append("disk_space_low")
-    if storage["database_bytes"] >= 256 * 1024**2:
+    if storage["database_bytes"] >= WARN_DATABASE:
         issues.append("database_size_warning")
-    # Eleven managed copies plus three recent rollback DBs at the256MiB DB guard.
-    if storage["backup_bytes"] > 4 * 1024**3:
+    # Account for managed backups and protected deployment rollback archives.
+    if storage["backup_storage_warning"]:
         issues.append("backup_storage_budget")
     if heartbeat and (
         heartbeat["outcome"] != "acknowledged"
@@ -479,26 +536,33 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         issues.append("notification_backlog_stale")
     if heartbeat_age is None or heartbeat_age > 120:
         issues.append("worker_heartbeat_stale")
-    uncertain_listings = listing_uncertainty_only(latest, scopes, now)
+    assessed = prior_batch if latest and latest["status"] == "running" else latest
+    assessment_scopes = (
+        completed_scopes if latest and latest["status"] == "running" else scopes
+    )
+    uncertain_listings = listing_uncertainty_only(assessed, assessment_scopes, now)
     if (refresh_age is None or refresh_age > 7 * 60) and not uncertain_listings:
         issues.append("schedule_refresh_stale")
     informational_partial = bool(
-        latest
-        and latest["status"] == "partial"
-        and len(scopes) == latest.get("planned_scopes")
-        and any(s["outcome"] == "accepted" for s in scopes)
+        assessed
+        and assessed["status"] == "partial"
+        and len(assessment_scopes) == assessed.get("planned_scopes")
+        and any(s["outcome"] in VERIFIED_OUTCOMES for s in assessment_scopes)
         and all(
-            s["outcome"] in {"accepted", "day_elapsed_retained"}
+            s["outcome"] in SUCCESSFUL_OUTCOMES
             or (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
-            for s in scopes
+            for s in assessment_scopes
         )
     )
     if (
-        latest
-        and latest["status"] not in {"complete", "complete_after_repair", "running"}
+        assessed
+        and assessed["status"] not in {"complete", "complete_after_repair", "running"}
         and not informational_partial
+        and not uncertain_listings
     ):
         issues.append("latest_refresh_failed_or_partial")
+    if uncertain_listings:
+        issues.append("schedule_listing_uncertainty")
     if (
         latest
         and latest["status"] == "running"
@@ -590,6 +654,9 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "offsite_backup": offsite,
         "horizon": horizon,
         "film_enrichment": films,
+        "ratings_enrichment": ratings,
+        "ticket_prices": prices,
+        "discovery": discovery,
         "seat_incidents": seat_incidents,
         "evidence": {
             "problem_jobs": [
@@ -628,6 +695,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         },
         "refresh": {
             "listing_uncertainty_only": uncertain_listings,
+            "verification_scopes": assessment_scopes,
+            "last_completed": assessed
+            if assessed and assessed["status"] != "running"
+            else None,
             "last_success_age_minutes": refresh_age,
             "last_success_at_ms": success,
             "latest": None if latest is None else dict(latest),
@@ -816,9 +887,13 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
+    "ticket_prices_attention": "Optional ticket-price collector is stale or a price provider is paused. Schedule and seat collection are separate. Check cinema-ticket-prices.service.",
+    "ratings_enrichment_attention": "Optional film ratings need attention: worker stale, provider cooldown/configuration, or active film data older than 48 hours. Screening and seat collection are separate. Check cinema-film-ratings service.",
+    "discovery_attention": "Discovery lists need attention: worker stale or a list update failed/stale. Last-good lists are retained. Check cinema-discovery service; seat collection is separate.",
+    "schedule_listing_uncertainty": "Schedule collection is running, but previously listed screenings are absent from a fresh response. Retained data is unconfirmed; this is not a stopped collector or proof of cancellation.",
     "snapshot_retention_attention": "Snapshot cleanup failed, has not run in 3 hours, or eligible bodies have waited over 6 hours. Seat history is preserved. Check: sudo journalctl -u cinema-snapshot-retention -n 30 --no-pager",
-    "database_size_warning": "Database reached the 256MiB early-warning threshold. "
-    "Offsite snapshots remain allowed up to512MiB; review growth before reaching "
+    "database_size_warning": f"Database reached the {WARN_DATABASE // 1024**2}MiB early-warning threshold. "
+    f"Offsite snapshots remain allowed up to {MAX_DATABASE // 1024**2}MiB; review growth before reaching "
     "that limit. This is not a disk-full warning.",
     "film_enrichment_attention": "Movie enrichment failed, stuck or stale. "
     "Seat collection is separate; inspect "
@@ -831,7 +906,7 @@ ISSUE_HELP = {
     "disk_space_low": "Free disk is below 15% or 1 GiB. Review storage totals below; "
     "do not delete the live database to free space.",
     "backup_storage_budget": "Local backups and compressed rollback archives "
-    "exceed the 4 GiB budget. "
+    "exceed the 6 GiB advisory budget after compression grace (8 GiB immediately). "
     "Review manual copies and retention; budget is a warning, not destructive pruning.",
     "external_heartbeat_failed_or_stale": "External heartbeat failed or is older "
     "than 25 minutes, or reported evaluator failure to Healthchecks. "
@@ -915,6 +990,23 @@ def horizon_explanation(data: dict[str, Any]) -> list[str]:
             f"{scope['outcome']} | previous schedule retained "
             f"({scope.get('previous_count', 0)} rows)"
         )
+        retry = h.get("scope_retries", {}).get(
+            scope["cinema_id"] + "|" + scope["target_date"], {}
+        )
+        attempts = retry.get("attempts", 0)
+        if attempts >= 3:
+            lines.append(
+                "  Targeted retries: 3/3 exhausted; awaiting next nightly batch."
+            )
+        elif attempts:
+            lines.append(
+                f"  Targeted retries: {attempts}/3; next eligible "
+                + local_time(retry.get("next_at_ms"))
+            )
+        else:
+            lines.append("  Targeted retries: 0/3; hourly retry timer will recheck.")
+        if retry.get("error_type"):
+            lines.append("  Last retry error: " + safe_label(retry["error_type"]))
     if h.get("scope_issues") and h.get("accepted_scopes"):
         lines.append(
             f"Only {len(h['scope_issues'])} previously known cinema/date scopes "
@@ -933,7 +1025,7 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
     latest = refresh.get("latest") or {}
     scopes = refresh.get("scopes", [])
     repairs = [s for s in scopes if s.get("repaired_at_ms")]
-    accepted = sum(s["outcome"] == "accepted" for s in scopes)
+    accepted = sum(s["outcome"] in VERIFIED_OUTCOMES for s in scopes)
     elapsed = sum(s["outcome"] == "day_elapsed_retained" for s in scopes)
     uncertain_only = refresh.get("listing_uncertainty_only", False)
     lines = [
@@ -958,7 +1050,7 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         affected = [
             s
             for s in scopes
-            if s["outcome"] not in {"accepted", "day_elapsed_retained"}
+            if s["outcome"] not in SUCCESSFUL_OUTCOMES
             and not (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
         ]
         lines.append(
@@ -993,6 +1085,12 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
         )
     for scope in scopes:
         if scope["outcome"] == "accepted":
+            continue
+        if scope["outcome"] == CONFIRMED_CLOSED:
+            lines.append(
+                f"{cinema_name(scope['cinema_id'])} | {scope['target_date']}: "
+                "Cinema confirms closure; zero screenings."
+            )
             continue
         lines.append(
             f"{cinema_name(scope['cinema_id'])} | {scope['target_date']}: "
@@ -1103,6 +1201,55 @@ def render(data: dict[str, Any]) -> str:
         f"| source warnings {f.get('warnings_count', 0)} "
         f"| error {f.get('error_type') or 'none'}"
     )
+    discovery = data.get("discovery", {})
+    lines.append(
+        f"  Discovery lists: {discovery.get('status', 'not_configured')} | last poll "
+        + local_time(discovery.get("heartbeat_ms"))
+    )
+    for entry in discovery.get("lists", []):
+        lines.append(
+            f"    {entry['kind']}: last published {local_time(entry['generated_at_ms'])}; error {entry['error_type'] or 'none'}"
+        )
+    ratings = data.get("ratings_enrichment", {})
+    lines.append(
+        f"  Film ratings: {ratings.get('status', 'not_configured')} | last poll "
+        + local_time(ratings.get("heartbeat_ms"))
+    )
+    for source in ratings.get("sources", []):
+        lines.append(
+            f"    {source['source']}: {source['collected']}/{source['active']} collected; "
+            f"stale {source['stale']}; unmatched {source.get('unmatched', 0)}; "
+            f"configuration errors {source['configuration_errors']}"
+        )
+    for provider in ratings.get("providers", []):
+        if provider["cooldown_until_ms"] > 0:
+            lines.append(
+                f"    {provider['source']} request pause until "
+                + local_time(provider["cooldown_until_ms"])
+            )
+    prices = data.get("ticket_prices", {})
+    lines.append(
+        f"  Ticket prices: {prices.get('status', 'not_configured')} | last poll "
+        + local_time(prices.get("heartbeat_ms"))
+    )
+    for cinema in prices.get("cinemas", []):
+        lines.append(
+            f"    {cinema_name(cinema['cinema_id'])}: {cinema['collected']}/{cinema['scheduled']} collected; invalid {cinema['invalid']}"
+        )
+    if prices.get("next24h"):
+        coverage = prices["next24h"]
+        lines.append(
+            f"    Next 24h: {coverage['displayable']}/{coverage['scheduled']} displayable; {coverage['stale']} expired, {coverage['stale_over_30m']} expired over 30 minutes"
+        )
+    for error in prices.get("errors", []):
+        lines.append(
+            f"    {cinema_name(error['cinema_id'])}: {error['reason']} | {error['booking_url']}"
+        )
+    for provider in prices.get("providers", []):
+        lines.append(
+            f"    {provider['provider']} paused until "
+            + local_time(provider["cooldown_until_ms"])
+        )
     storage = data.get("storage")
     if storage:
         lines.append(
@@ -1117,7 +1264,12 @@ def render(data: dict[str, Any]) -> str:
         lines.append(
             f"  Rollback archives: {storage.get('rollback_archives', 0)} | "
             f"{storage.get('rollback_archive_bytes', 0) / 1024**2:.2f} MiB; "
-            "local backup budget 4 GiB"
+            f"local backup advisory {storage.get('backup_budget_bytes', 6 * 1024**3) / 1024**3:.0f} GiB"
+            + (
+                " (compression grace active)"
+                if storage.get("backup_capacity_deferred")
+                else ""
+            )
         )
     for provider in data.get("providers", []):
         lines.append(

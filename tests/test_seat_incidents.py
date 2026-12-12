@@ -174,15 +174,15 @@ def test_same_screening_recovery_summary_and_recurrence(engine, tmp_path, monkey
         lambda message, settings: (messages.append(message) or True, None),
     )
     alerts.evaluate_alerts(path, NOW + 6 * MINUTE, Settings())
-    assert len(messages) == 1 and messages[0].startswith("RECOVERED")
+    assert messages == []  # Recovered before its first notification: history only.
     alerts.evaluate_alerts(path, NOW + 7 * MINUTE, Settings())
-    assert len(messages) == 1
+    assert messages == []
     observation(engine, NOW + 10 * MINUTE, "timeout")
     alerts.evaluate_alerts(path, NOW + 11 * MINUTE, Settings())
-    assert len(messages) == 2 and messages[-1].startswith("SEAT CHECK FAILED")
+    assert messages == []  # A past screening remains historical, not a current alarm.
     # Passing time without success must never manufacture recovery.
     alerts.evaluate_alerts(path, NOW + 2 * 24 * 60 * MINUTE, Settings())
-    assert len(messages) == 2
+    assert messages == []
 
 
 def test_other_screening_success_does_not_resolve(engine, tmp_path):
@@ -206,6 +206,9 @@ def test_notified_failure_recovers_and_failed_recovery_delivery_retries(
 ):
     plan(engine, NOW)
     observation(engine, NOW, "network_error")
+    # Simulate an exhausted same-window retry; pending retries do not page yet.
+    with engine.begin() as db:
+        db.execute(text("UPDATE seat_jobs SET state='done',retry_at_ms=NULL WHERE retry_at_ms IS NOT NULL"))
     path = tmp_path / "seats.sqlite3"
     original = alerts.report
     monkeypatch.setattr(
@@ -220,7 +223,7 @@ def test_notified_failure_recovers_and_failed_recovery_delivery_retries(
 
     monkeypatch.setattr(alerts, "send_telegram", send)
     alerts.evaluate_alerts(path, NOW + MINUTE, Settings())
-    assert messages[-1].startswith("SEAT CHECK FAILED")
+    assert messages[-1].startswith("PARTIAL COLLECTION")
     observation(engine, NOW + 5 * MINUTE, "success")
     alerts.evaluate_alerts(path, NOW + 6 * MINUTE, Settings())
     assert messages[-1].startswith("RECOVERED")

@@ -2,11 +2,12 @@ import asyncio
 import json
 import sqlite3
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 import httpx
 
-from cinema_agg.server.collector import collect
+from cinema_agg.server.collector import collect, make_fetch
 from cinema_agg.server.contracts import LegacyScreening
 from cinema_agg.server.database import database_engine, migrate
 from cinema_agg.server.importer import import_snapshot
@@ -328,3 +329,63 @@ def test_server_kultura_uses_booking_repertoire_without_mobile_duplicates():
     rows = asyncio.run(run())
     assert len(rows) == 1
     assert "/MSI/OrderTickets.aspx?event_id=53507" in rows[0].booking_url
+
+
+@pytest.mark.parametrize(
+    "case", ["closed", "wrong_day", "missing_date", "mixed", "showtime", "blank", "http_error"]
+)
+def test_ujazdowski_closure_requires_exact_dated_programme(case):
+    target = date(2026, 11, 18)
+    active = datetime(2026, 11, 17 if case == "wrong_day" else 18,
+                      tzinfo=ZoneInfo("Europe/Warsaw"))
+    nav = f'<a class="cal-nav-day active" href="/kino/repertuar?ut={int(active.timestamp())}"></a>'
+    card = '<a class="event-list-day-box"><div class="title">Kino nieczynne</div>'
+    if case == "showtime":
+        card += '<div class="hours">18:00</div>'
+    card += '</a>'
+    if case == "mixed":
+        card += '<a class="event-list-day-box"><em>Film</em><div class="hours">20:00</div></a>'
+    html = (
+        f'<nav id="calendar-nav">{nav if case != "missing_date" else ""}</nav>'
+        f'<div id="calendar-items">{card if case != "blank" else ""}</div>'
+    )
+
+    def handler(request):
+        assert request.url.host == "u-jazdowski.pl"
+        assert request.url.params["ut"] == "1794960000"
+        return httpx.Response(404 if case == "http_error" else 200, text=html)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await make_fetch(client)("ujazdowski", target)
+
+    result = asyncio.run(run())
+    if case == "closed":
+        assert result == "confirmed_closed"
+    else:
+        assert isinstance(result, list)
+
+
+def test_regular_closure_publishes_verified_empty_and_preserves_old_snapshot(tmp_path):
+    target = date(2026, 11, 18)
+    path = setup(tmp_path, [
+        row(cinema="ujazdowski", day=str(target)),
+        row(cinema="kinoteka", day=str(target), title="Other cinema"),
+    ])
+    old = page(path).snapshot.id
+
+    async def fetch(cinema, day):
+        assert (cinema, day) == ("ujazdowski", target)
+        return "confirmed_closed"
+
+    result = asyncio.run(collect(path, ["ujazdowski"], [target], fetch))
+    assert result["status"] == "complete"
+    assert result["accepted_scopes"] == 1
+    assert [r.title_raw for r in page(path).screenings] == ["Other cinema"]
+    with sqlite3.connect(path) as db:
+        assert db.execute(
+            "SELECT count(*) FROM screenings WHERE snapshot_id=? AND cinema_id='ujazdowski'", (old,)
+        ).fetchone() == (1,)
+        assert db.execute(
+            "SELECT outcome,stored_count,verified_at_ms IS NOT NULL FROM snapshot_scope_evidence"
+        ).fetchone() == ("confirmed_closed", 0, 1)

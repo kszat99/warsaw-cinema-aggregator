@@ -5,6 +5,19 @@ import httpx
 import pytest
 
 from cinema_agg.server import alerts, heartbeat
+
+
+def test_inflight_ping_uses_last_finished_outcome_until_grace_expires(tmp_path):
+    path = tmp_path / "cinema.sqlite3"
+    with sqlite3.connect(heartbeat.history_path(path)) as db:
+        db.executescript(
+            "CREATE TABLE attempts (id INTEGER PRIMARY KEY, attempted_ms INTEGER, outcome TEXT);"
+            "INSERT INTO attempts VALUES (1,1000,'acknowledged'),(2,301000,'started');"
+        )
+        assert heartbeat.latest_heartbeat(path, 301100)["outcome"] == "acknowledged"
+        assert heartbeat.latest_heartbeat(path, 331000)["outcome"] == "started"
+        db.execute("UPDATE attempts SET outcome='timeout' WHERE id=1")
+    assert heartbeat.latest_heartbeat(path, 301100)["outcome"] == "timeout"
 from cinema_agg.server.settings import Settings
 
 URL = 'https://hc-ping.com/00000000-0000-0000-0000-000000000001'

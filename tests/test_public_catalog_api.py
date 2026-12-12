@@ -33,7 +33,7 @@ def test_catalog_remains_available_without_database(tmp_path):
         result = client.get("/api/v1/cinemas")
         assert result.status_code == 200
         venues = result.json()["cinemas"]
-        assert len(venues) == 23
+        assert len(venues) == 24
         assert sum(v["seat_tracking_enabled"] for v in venues) == 20
         assert next(v for v in venues if v["id"] == "1060")["restriction"]
         assert client.get("/api/v1/dates").status_code == 503
@@ -51,7 +51,7 @@ def test_dates_count_full_snapshot_and_preserve_unknown_empty(catalog_data):
         assert result["snapshot"]["id"] == snapshot
         assert result["dates"][0]["stored_screenings"] == 2
         scopes = result["dates"][0]["cinemas"]
-        assert len(scopes) == 23
+        assert len(scopes) == 24
         assert scopes[0]["verification"] == "stored_unverified"
         assert scopes[1]["verification"] == "unverified"
         assert result["dates"][1]["stored_screenings"] == 0
@@ -94,7 +94,7 @@ def test_detail_matches_list_and_survives_new_snapshot(catalog_data, tmp_path):
         assert detail.json()["next_offset"] is None
         newer = dict(row)
         for key in ("id", "screening_key", "temporal_status", "schedule_status",
-                    "booking_link_kind", "film", "availability"):
+                    "booking_link_kind", "film", "availability", "ticket_price"):
             newer.pop(key)
         source = tmp_path / "newer.json"
         source.write_text(json.dumps(dict(generated_at="2026-10-26T12:00:00Z",

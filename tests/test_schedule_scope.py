@@ -35,6 +35,6 @@ def test_schedule_only_rows_publish_without_creating_seat_jobs(tmp_path):
         plan(engine, 1790700000000)
         with engine.connect() as db:
             assert db.execute(text("SELECT count(*) FROM seat_jobs")).scalar_one() == 0
-            assert db.execute(text("SELECT count(*) FROM fetch_results WHERE outcome='accepted'")).scalar_one() == 3
+            assert db.execute(text("SELECT count(*) FROM fetch_results WHERE outcome='accepted'")).scalar_one() == 4
     finally:
         engine.dispose()

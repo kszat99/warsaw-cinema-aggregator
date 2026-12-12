@@ -99,7 +99,8 @@ def test_database_size_alert_explains_file_budget_and_disk_separately():
         "storage": {"database_bytes": 300 * 1024**2, "disk_free_bytes": 31 * 1024**3}
     })
     assert "300.0 MiB" in message
-    assert "512 MiB" in message
+    assert "1024 MiB" in message
+    assert "768 MiB" in message
     assert "31.0 GiB" in message
     assert "not a disk-full warning" in message
 

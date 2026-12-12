@@ -15,6 +15,7 @@ from sqlalchemy import Connection, text
 
 from .contracts import utc_datetime
 from .database import database_engine, require_schema
+from .schedule_sources import CONFIRMED_CLOSED, VERIFIED_OUTCOMES
 from .settings import Settings
 
 ScopeManifest = dict[tuple[str, str], tuple[str, int]]
@@ -99,8 +100,9 @@ def publish(
             .mappings()
             .first()
         )
-        accepted = result["outcome"] == "accepted"
-        if accepted and (count == 0 or count != result["count"]):
+        outcome = result["outcome"]
+        accepted = outcome in VERIFIED_OUTCOMES
+        if accepted and (count != result["count"] or (count == 0) != (outcome == CONFIRMED_CLOSED)):
             raise ValueError("Accepted scope does not match published row count")
         values = dict(
             snapshot_id=snapshot,
@@ -202,7 +204,7 @@ def backfill(path: Path) -> dict[str, int]:
             for result in results:
                 key = (result["cinema_id"], result["target_date"])
                 if (
-                    result["outcome"] == "accepted"
+                    result["outcome"] in VERIFIED_OUTCOMES
                     and scopes.get(key, (EMPTY, 0))[1] != result["count"]
                 ):
                     mismatched += 1

@@ -222,11 +222,23 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
     for incident in result:
         job = (
             connection.execute(
-                text("SELECT provider_cinema,cinema_event FROM seat_jobs WHERE id=:id"),
+                text(
+                    "SELECT provider_cinema,cinema_event,state,retry_at_ms,deadline_ms FROM seat_jobs WHERE id=:id"
+                ),
                 {"id": incident["failed_job_ids"][-1]},
             )
             .mappings()
             .one()
+        )
+        incident["retry_pending"] = bool(
+            job["state"] == "pending"
+            and job["retry_at_ms"] is not None
+            and now <= job["deadline_ms"]
+            and job["retry_at_ms"] <= job["deadline_ms"]
+            and not incident["recovery"]
+        )
+        incident["next_retry_ms"] = (
+            job["retry_at_ms"] if incident["retry_pending"] else None
         )
         urls = connection.execute(
             text(

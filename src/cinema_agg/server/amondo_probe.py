@@ -101,6 +101,15 @@ def probe(
                 and str(event.get("organizer", {}).get("id")) == "1772"
             ):
                 matches.append(event)
+        if len(matches) > 1 and title:
+            # The provider can put two halls under one show/start. Room suffixes
+            # in the full advertised event title are part of screening identity.
+            expected = " ".join(title.split()).casefold()
+            exact = [event for event in matches
+                     if " ".join(str(event.get("title", "")).split()).casefold() == expected]
+            if len(exact) == 1:
+                matches = exact
+                details["event_selection"] = "exact_advertised_title"
         if not matches:
             result["outcome"] = "listing_absent"
             details["reason"] = (
@@ -200,6 +209,28 @@ def probe(
             unnumbered_available_places=unnumbered,
             other_available_places=len(places) - len(numbered) - unnumbered,
         )
+        if unnumbered and not numbered and unnumbered == len(places):
+            # An offer is not a numbered seat; several price categories may share
+            # one allocation, so never sum their quantities into invented capacity.
+            quantities = [p.get("remainingQuantity") for p in places]
+            if any(
+                q is not None and (type(q) is not int or not 0 <= q <= 1_000_000)
+                for q in quantities
+            ):
+                raise ValueError("Invalid unnumbered ticket quantity")
+            details.update(
+                mode="unnumbered",
+                ticket_option_displayed=True,
+                remaining_quantity_known=len(places) == 1 and quantities[0] is not None,
+                remaining_tickets=quantities[0] if len(places) == 1 else None,
+                reason="Unnumbered ticket offer available; numbered seat map is not applicable",
+            )
+            result["outcome"] = "availability_only"
+            return result
+        if unnumbered or details["other_available_places"]:
+            raise ValueError(
+                "Mixed or unknown ticket allocation cannot establish seat counts"
+            )
         if len({p["id"] for p in numbered}) != len(numbered):
             raise ValueError("Duplicate available seat identities")
         if any(

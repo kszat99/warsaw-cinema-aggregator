@@ -52,7 +52,7 @@ def test_retry_survives_restart_and_recovers_same_window(engine, tmp_path, cinem
     monkeypatch.setattr(alerts, 'send_telegram', lambda msg, cfg: (messages.append(msg) or True, None))
     alerts.evaluate_alerts(path, NOW+3*MINUTE, Settings())
     alerts.evaluate_alerts(path, NOW+4*MINUTE, Settings())
-    assert len(messages) == 1 and 'recovered via retry' in messages[0]
+    assert messages == []  # Same-window retry recovered before any opening alert.
 
 
 def test_second_failure_does_not_retry_again(engine):

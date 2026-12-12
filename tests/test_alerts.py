@@ -1,12 +1,61 @@
 import json
+import sqlite3
 
 import httpx
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from cinema_agg.server import alerts
 from cinema_agg.server.pilot_health import report, render
 from cinema_agg.server.settings import Settings
 from test_seat_pilot import NOW, engine  # noqa: F401
+
+
+@pytest.mark.parametrize("code", [sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, 517])
+def test_health_report_retries_only_lock_errors(monkeypatch, tmp_path, code):
+    calls = []
+    sleeps = []
+    original = sqlite3.OperationalError("test lock")
+    original.sqlite_errorcode = code
+    error = OperationalError(None, None, original)
+
+    def read(*args, **kwargs):
+        calls.append(1)
+        if len(calls) < 3:
+            raise error
+        return {"issues": []}
+
+    monkeypatch.setattr(alerts, "report", read)
+    monkeypatch.setattr(alerts, "sleep", sleeps.append)
+    assert alerts.health_report(tmp_path / "db", NOW) == {"issues": []}
+    assert len(calls) == 3
+    assert sleeps == [1, 2]
+
+
+@pytest.mark.parametrize("code, attempts", [
+    (sqlite3.SQLITE_BUSY, 3),
+    (sqlite3.SQLITE_CORRUPT, 1),
+    (None, 1),
+])
+def test_health_report_does_not_hide_persistent_or_other_failures(
+    monkeypatch, tmp_path, code, attempts,
+):
+    calls = []
+    original = sqlite3.OperationalError("test failure")
+    if code is not None:
+        original.sqlite_errorcode = code
+    error = OperationalError(None, None, original)
+
+    def read(*args, **kwargs):
+        calls.append(1)
+        raise error
+
+    monkeypatch.setattr(alerts, "report", read)
+    monkeypatch.setattr(alerts, "sleep", lambda seconds: None)
+    with pytest.raises(OperationalError):
+        alerts.health_report(tmp_path / "db", NOW)
+    assert len(calls) == attempts
 
 
 def test_failed_open_retries_then_deduplicates_and_recurs(engine, tmp_path, monkeypatch):
@@ -28,7 +77,8 @@ def test_failed_open_retries_then_deduplicates_and_recurs(engine, tmp_path, monk
             return dict(db.execute(text('SELECT * FROM alert_state')).mappings().one())
     alerts.evaluate_alerts(path, NOW, Settings())
     assert state()['state'] == 'pending_open'
-    assert 'CURRENT OPEN ISSUES' in sent[0]
+    assert sent[0].startswith('ACTION NEEDED')
+    assert 'CURRENT OPEN ISSUES' not in sent[0]
     assert 'service issues: 1' in sent[0]
     assert state()['last_notified_ms'] == 0
     output = render(report(path, NOW))

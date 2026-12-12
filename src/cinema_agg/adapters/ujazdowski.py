@@ -4,10 +4,41 @@ from typing import List, Set
 from bs4 import BeautifulSoup
 import httpx
 import calendar
+from urllib.parse import parse_qs, urljoin, urlsplit
+from zoneinfo import ZoneInfo
 
 from .base import BaseAdapter
 from ..models import Screening
 from ..normalize import clean_title_for_search, normalize_title
+
+
+def confirmed_closed(soup, response_url: str, target_date: date) -> bool:
+    url = urlsplit(response_url)
+    if (url.scheme, url.netloc, url.path) != (
+        "https", "u-jazdowski.pl", "/kino/repertuar"
+    ):
+        return False
+    if parse_qs(url.query).get("ut") != [str(calendar.timegm(target_date.timetuple()))]:
+        return False
+    days = soup.select("#calendar-nav a.cal-nav-day.active[href]")
+    cards = soup.select("#calendar-items a.event-list-day-box")
+    if len(days) != 1 or len(cards) != 1:
+        return False
+    active = urlsplit(days[0]["href"])
+    if active.path != "/kino/repertuar":
+        return False
+    try:
+        stamp, = parse_qs(active.query).get("ut", [])
+        day = datetime.fromtimestamp(int(stamp), ZoneInfo("Europe/Warsaw")).date()
+    except (ValueError, OverflowError, OSError):
+        return False
+    title = cards[0].select_one(".title")
+    return (
+        day == target_date
+        and not cards[0].select_one(".hours")
+        and title is not None
+        and " ".join(title.get_text().split()).casefold() == "kino nieczynne"
+    )
 
 
 class UjazdowskiAdapter(BaseAdapter):
@@ -18,6 +49,12 @@ class UjazdowskiAdapter(BaseAdapter):
 
 
     async def fetch_screenings(self, target_date: date, client: httpx.AsyncClient) -> List[Screening]:
+        rows, _ = await self.fetch_programme(target_date, client)
+        return rows
+
+    async def fetch_programme(
+        self, target_date: date, client: httpx.AsyncClient
+    ) -> tuple[list[Screening], bool]:
         """
         Resilient Hybrid Approach:
         1. Primary: Scrape u-jazdowski.pl/kino/repertuar for the "official" screenings (times, titles, detail links).
@@ -34,6 +71,8 @@ class UjazdowskiAdapter(BaseAdapter):
             response = await client.get(url, follow_redirects=True)
             response.raise_for_status()
             soup = BeautifulSoup(response.text, 'html.parser')
+            if response.status_code == 200 and confirmed_closed(soup, str(response.url), target_date):
+                return [], True
 
             # Cards: a.event-list-day-box
             cards = soup.find_all('a', class_='event-list-day-box')
@@ -61,7 +100,6 @@ class UjazdowskiAdapter(BaseAdapter):
                 
                 # Detail Link (Fallback Booking URL)
                 detail_path = card.get('href', '')
-                from urllib.parse import urljoin
                 detail_url = urljoin("https://u-jazdowski.pl", detail_path)
                 
                 screenings.append(
@@ -76,10 +114,10 @@ class UjazdowskiAdapter(BaseAdapter):
                 )
         except Exception as e:
             print(f"Error fetching Ujazdowski from main site for {target_date}: {e}")
-            return [] # If main site is down, we have nothing
+            return [], False
 
         if not screenings:
-            return []
+            return [], False
 
         # 2. Attempt Portal Enhancement (Secondary Source)
         try:
@@ -122,4 +160,4 @@ class UjazdowskiAdapter(BaseAdapter):
             # Silently fail enhancement - we already have the screenings from the main site
             pass
             
-        return screenings
+        return screenings, False

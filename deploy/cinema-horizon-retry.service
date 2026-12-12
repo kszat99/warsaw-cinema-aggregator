@@ -1,0 +1,27 @@
+[Unit]
+Description=Recheck only unresolved future cinema dates (bounded)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=cinema-pilot
+Group=cinema-pilot
+WorkingDirectory=/opt/cinema-pilot
+Environment=CINEMA_API_DATABASE_PATH=/var/lib/cinema-pilot/cinema.sqlite3
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/cinema-pilot/.venv/bin/python -m cinema_agg.server.horizon --retry-failed-scopes
+TimeoutStartSec=10min
+TimeoutStopSec=35
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/cinema-pilot
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=384M
+CPUQuota=25%
+Nice=10
+IOSchedulingClass=idle
+

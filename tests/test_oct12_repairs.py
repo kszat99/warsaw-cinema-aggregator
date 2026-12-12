@@ -1,3 +1,4 @@
+from cinema_agg.server.schedule_sources import SCHEDULE_CINEMAS
 import asyncio
 import gzip
 import os
@@ -145,7 +146,7 @@ def test_horizon_repair_requests_only_failed_scope(tmp_path,monkeypatch):
         calls.append((cinema,day))
         return [row(cinema=cinema,day=str(day),title='Recovered')]
     monkeypatch.setattr(horizon,'make_fetch',lambda *a,**k:fetch)
-    monkeypatch.setattr(horizon,'importlib',SimpleNamespace(import_module=lambda name:SimpleNamespace(flock=lambda *a:None,LOCK_EX=1)))
+    monkeypatch.setattr(horizon,'importlib',SimpleNamespace(import_module=lambda name:SimpleNamespace(flock=lambda *a:None,LOCK_EX=1,LOCK_NB=2)))
     result=asyncio.run(horizon.retry_failed_scopes(path))
     assert result==dict(repaired_scopes=1,status='complete')
     assert calls==[('elektronik',target)]
@@ -171,7 +172,7 @@ def test_targeted_refresh_does_not_reset_full_schedule_freshness(engine,tmp_path
     from sqlalchemy import text
     from cinema_agg.server.pilot_health import report
     with engine.begin() as db:
-        db.execute(text("INSERT INTO fetch_runs (id,started_at_ms,finished_at_ms,status,planned_scopes) VALUES ('full',:old,:old,'complete',46),('targeted',:now,:now,'complete',1)"),dict(old=NOW-8*3600000,now=NOW))
+        db.execute(text("INSERT INTO fetch_runs (id,started_at_ms,finished_at_ms,status,planned_scopes) VALUES ('full',:old,:old,'complete',:scopes),('targeted',:now,:now,'complete',1)"),dict(old=NOW-8*3600000,now=NOW,scopes=2*len(SCHEDULE_CINEMAS)))
     data=report(tmp_path/'seats.sqlite3',NOW)
     assert data['refresh']['latest']['id']=='full'
     assert data['refresh']['last_success_at_ms']==NOW-8*3600000
@@ -217,8 +218,8 @@ def test_partial_full_refresh_clears_only_with_published_exact_scope_repair(engi
     from cinema_agg.server.pilot_health import report,refresh_explanation
     with engine.begin() as db:
         snapshot=db.execute(text('SELECT id FROM imports LIMIT 1')).scalar_one()
-        db.execute(text("INSERT INTO fetch_runs (id,started_at_ms,finished_at_ms,status,planned_scopes,snapshot_id) VALUES ('full',:old,:old,'partial',46,:snapshot),('repair',:now,:now,'complete',1,:snapshot)"),dict(old=NOW-8*3600000,now=NOW,snapshot=snapshot))
-        for index in range(46):
+        db.execute(text("INSERT INTO fetch_runs (id,started_at_ms,finished_at_ms,status,planned_scopes,snapshot_id) VALUES ('full',:old,:old,'partial',:scopes,:snapshot),('repair',:now,:now,'complete',1,:snapshot)"),dict(old=NOW-8*3600000,now=NOW,snapshot=snapshot,scopes=2*len(SCHEDULE_CINEMAS)))
+        for index in range(2*len(SCHEDULE_CINEMAS)):
             db.execute(text("INSERT INTO fetch_results (run_id,cinema_id,target_date,outcome,count,previous_count,duration_ms,observed_at_ms) VALUES ('full',:cinema,'2026-09-30',:outcome,3,3,1,:now)"),dict(cinema=f'c{index}',outcome='fetch_error' if index==45 else 'accepted',now=NOW-8*3600000))
         db.execute(text("INSERT INTO fetch_results (run_id,cinema_id,target_date,outcome,count,previous_count,duration_ms,observed_at_ms) VALUES ('repair','c45','2026-09-30','accepted',3,3,1,:now)"),{'now':NOW})
     data=report(tmp_path/'seats.sqlite3',NOW)

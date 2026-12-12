@@ -135,4 +135,25 @@ def store_prepared_snapshot(
         rows,
     )
     inherit(connection, snapshot_id, baseline, prepared.scopes)
+    if baseline is not None:
+        # A fresh publication can reuse enrichment for an identical screening.
+        # Scrape time is observation provenance; all source details must match.
+        connection.execute(
+            text(
+                "INSERT INTO screening_films "
+                "(snapshot_id,ordinal,film_id,payload_id,enriched_at_ms) "
+                "SELECT s.snapshot_id,s.ordinal,min(f.film_id),min(f.payload_id),max(f.enriched_at_ms) "
+                "FROM screenings s JOIN screenings p ON p.snapshot_id=:baseline "
+                "AND p.cinema_id=s.cinema_id AND p.starts_at_ms=s.starts_at_ms "
+                "AND p.cinema_name=s.cinema_name AND p.title_raw=s.title_raw "
+                "AND p.title_norm=s.title_norm AND p.duration_min IS s.duration_min "
+                "AND p.language IS s.language AND p.tags=s.tags "
+                "AND p.booking_url IS s.booking_url AND p.poster_url IS s.poster_url "
+                "JOIN screening_films f ON f.snapshot_id=p.snapshot_id AND f.ordinal=p.ordinal "
+                "WHERE s.snapshot_id=:snapshot AND s.starts_at_ms>=:generated "
+                "GROUP BY s.ordinal "
+                "HAVING count(DISTINCT f.film_id)=1 AND count(DISTINCT f.payload_id)=1"
+            ),
+            {"snapshot": snapshot_id, "baseline": baseline, "generated": generated},
+        )
     return {"status": "imported", "snapshot_id": snapshot_id, "rows": len(rows)}

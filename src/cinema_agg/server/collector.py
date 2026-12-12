@@ -9,10 +9,11 @@ import json
 import sqlite3
 import sys
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from time import perf_counter
-from typing import Protocol, cast
+from typing import Literal, Protocol, cast
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -24,10 +25,12 @@ from .contracts import LegacyScreening, LegacySnapshot, utc_datetime, utc_millis
 from .database import SchemaUnavailable, database_engine, require_schema
 from .importer import prepare_snapshot, store_prepared_snapshot
 from .repository import screenings_page
+from .schedule_sources import CONFIRMED_CLOSED
 from .settings import Settings
 
 WARSAW = ZoneInfo("Europe/Warsaw")
-Fetch = Callable[[str, date], Awaitable[list[LegacyScreening]]]
+Programme = list[LegacyScreening] | Literal["confirmed_closed"]
+Fetch = Callable[[str, date], Awaitable[Programme]]
 
 
 class CollectionCooldown(Exception):
@@ -69,10 +72,20 @@ def legacy_catalog() -> tuple[dict[str, Cinema], dict[str, type[Adapter]]]:
     # Explicit bridge keeps legacy typing/behavior isolated; no legacy source edits.
     module = importlib.import_module("cinema_agg.build")
     cinemas = cast(list[Cinema], module.CINEMAS)
-    return {cinema.id: cinema for cinema in cinemas}, cast(
-        dict[str, type[Adapter]],
-        module.ADAPTER_MAP,
-    )
+    from .tecza_schedule import TeczaAdapter
+
+    @dataclass
+    class ServerCinema:
+        id: str = "tecza"
+        name: str = "Kino Tęcza"
+        url: str = "https://kinotecza.pl/repertuar/"
+        adapter: str = "tecza"
+
+    catalogue = {cinema.id: cinema for cinema in cinemas}
+    catalogue["tecza"] = ServerCinema()
+    adapters = dict(cast(dict[str, type[Adapter]], module.ADAPTER_MAP))
+    adapters["tecza"] = cast(type[Adapter], TeczaAdapter)
+    return catalogue, adapters
 
 
 def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fetch:
@@ -83,6 +96,7 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
 
     # Server-only booking repertoire; preserve the legacy public-site adapter.
     from cinema_agg.adapters.novekino import NovekinoAdapter
+    from cinema_agg.adapters.ujazdowski import UjazdowskiAdapter
 
     instances["kultura"] = cast(
         Adapter,
@@ -92,8 +106,44 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
             "https://rezerwacja.kinokultura.pl/MSI/mvc/pl",
         ),
     )
+    # Multikino business-day feeds include the following morning's screenings.
+    # Reuse the preceding feed as consecutive calendar dates are collected.
+    multikino_days: dict[tuple[str, date], list[LegacyScreening]] = {}
 
-    async def fetch(cinema_id: str, target: date) -> list[LegacyScreening]:
+    async def multikino_calendar(cinema: str, target: date) -> list[LegacyScreening]:
+        previous = target - timedelta(days=1)
+        cached_previous = (cinema, previous) in multikino_days
+        combined: list[LegacyScreening] = []
+        for day in (previous, target):
+            key = (cinema, day)
+            if key not in multikino_days:
+                if day == target and (cinema, previous) in multikino_days:
+                    # The normal inter-scope delay covers a cached previous feed.
+                    # A first request needs the same spacing between its two reads.
+                    if not cached_previous:
+                        await asyncio.sleep(45)
+                legacy = await instances[cinema].fetch_screenings(day, client)
+                source = [LegacyScreening.model_validate(row.model_dump()) for row in legacy]
+                for row in source:
+                    instant = utc_datetime(utc_milliseconds(row.starts_at, "Europe/Warsaw")).astimezone(WARSAW)
+                    if row.cinema_id != cinema or not (
+                        instant.date() == day
+                        or (instant.date() == day + timedelta(days=1) and instant.hour < 6)
+                    ):
+                        raise ValueError("Multikino feed returned an unexpected cinema/day")
+                multikino_days[key] = source
+            combined.extend(
+                row.model_copy(deep=True) for row in multikino_days[key]
+                if scope_matches(row, cinema, target)
+            )
+        for key in list(multikino_days):
+            if key[0] == cinema and key[1] < previous:
+                del multikino_days[key]
+        return list({(row.booking_url, row.starts_at, row.title_raw): row for row in combined}.values())
+
+    async def fetch(cinema_id: str, target: date) -> Programme:
+        from .seat_providers import MULTIKINO_CINEMAS
+
         if cinema_id == "amondo":
             from .amondo_schedule import fetch_screenings
 
@@ -102,9 +152,19 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
             from .helios_probe import fetch_screenings
 
             return await fetch_screenings(client, target)
-        with contextlib.redirect_stdout(QuietOutput()):
-            rows = await instances[cinema_id].fetch_screenings(target, client)
-        validated = [LegacyScreening.model_validate(row.model_dump()) for row in rows]
+        if cinema_id in MULTIKINO_CINEMAS:
+            with contextlib.redirect_stdout(QuietOutput()):
+                validated = await multikino_calendar(cinema_id, target)
+        else:
+            with contextlib.redirect_stdout(QuietOutput()):
+                instance = instances[cinema_id]
+                if isinstance(instance, UjazdowskiAdapter):
+                    rows, closed = await instance.fetch_programme(target, client)
+                    if closed:
+                        return CONFIRMED_CLOSED
+                else:
+                    rows = await instance.fetch_screenings(target, client)
+            validated = [LegacyScreening.model_validate(row.model_dump()) for row in rows]
         if database is not None:
             from .multikino_times import reconcile_booking_times
 
@@ -123,7 +183,7 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
 
 async def fetch_with_retry(
     fetch: Fetch, cinema: str, target: date
-) -> list[LegacyScreening]:
+) -> Programme:
     for attempt in range(2):
         try:
             return await fetch(cinema, target)
@@ -186,7 +246,8 @@ async def collect(
         cooldown = False
         for cinema_id in cinema_ids:
             for target in dates:
-                if attempted and not cooldown:
+                # Tęcza owns monthly HTTP pacing; cached calendar reads need no wait.
+                if attempted and not cooldown and cinema_id != "tecza":
                     await asyncio.sleep(delay_seconds)
                 attempted += 1
                 previous = [
@@ -201,9 +262,11 @@ async def collect(
                 try:
                     if cooldown:
                         raise CollectionCooldown
-                    fresh = await asyncio.wait_for(
+                    programme = await asyncio.wait_for(
                         fetch_with_retry(fetch, cinema_id, target), timeout_seconds
                     )
+                    closed = programme == CONFIRMED_CLOSED
+                    fresh = programme if isinstance(programme, list) else []
                     observed = utc_datetime(now_ms())
                     for row in fresh:
                         if not scope_matches(row, cinema_id, target):
@@ -221,7 +284,13 @@ async def collect(
                         for r in previous
                     )
                     fetched_upcoming = sum(r.starts_at >= observed for r in fresh)
-                    if not fresh:
+                    if closed:
+                        if cinema_id != "ujazdowski":
+                            raise ValueError("Closure evidence from an unsupported cinema.")
+                        outcome = CONFIRMED_CLOSED
+                        rows = [row for row in rows if not scope_matches(row, cinema_id, target)]
+                        accepted += 1
+                    elif not fresh:
                         if (
                             target == observed.astimezone(WARSAW).date()
                             and previous
@@ -301,7 +370,9 @@ async def collect(
         phase = "publish_snapshot"
         snapshot_id = None
         prepared = None
-        if accepted:
+        if accepted and not rows and base_id is not None:
+            raise ValueError("Refusing to replace the entire schedule with an empty snapshot.")
+        if accepted and rows:
             data = LegacySnapshot(generated_at=datetime.now(UTC), screenings=rows)
             prepared = prepare_snapshot(
                 data, data.model_dump_json().encode(), "Europe/Warsaw"

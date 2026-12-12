@@ -12,6 +12,8 @@ from sqlalchemy import Engine, text
 from .contracts import ScreeningPage, ScreeningView, SnapshotView, utc_datetime
 from .database import require_schema
 from .public_projection import availability_batch, film_view
+from .ticket_prices import batch as prices_batch
+from .public_contracts import TicketPriceView
 
 
 class SnapshotNotFound(Exception):
@@ -204,8 +206,10 @@ def screenings_page(
             )
             rows = [r for r in all_rows if r["ordinal"] in matching]
         projected = {}
+        prices = {}
         if include_public and group_selection is None:
             for first in range(0, len(rows), 200):
+                prices.update(prices_batch(connection, rows[first : first + 200], now))
                 projected.update(
                     availability_batch(connection, rows[first : first + 200], now)
                 )
@@ -221,6 +225,7 @@ def screenings_page(
                 raise SnapshotNotFound
             if include_public:
                 for first in range(0, len(rows), 200):
+                    prices.update(prices_batch(connection, rows[first : first + 200], now))
                     projected.update(
                         availability_batch(connection, rows[first : first + 200], now)
                     )
@@ -233,6 +238,7 @@ def screenings_page(
             if include_public
             else "listed",
             availability=projected[row["ordinal"]][2] if include_public else None,
+            ticket_price=prices.get(row["ordinal"], TicketPriceView()),
             temporal_status="started" if row["starts_at_ms"] <= now else "upcoming",
             booking_link_kind=booking_link_kind(
                 row["booking_url"],

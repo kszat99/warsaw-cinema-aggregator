@@ -109,13 +109,24 @@ def send_heartbeat(database: Path, *, failure: bool = False) -> bool:
     return outcome in {"acknowledged", "evaluator_failed"}
 
 
-def latest_heartbeat(database: Path) -> dict[str, Any] | None:
+def latest_heartbeat(database: Path, now: int | None = None) -> dict[str, Any] | None:
     path = history_path(database)
     if not path.exists():
         return None
     with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True) as db:
         db.row_factory = sqlite3.Row
         row = db.execute("SELECT * FROM attempts ORDER BY id DESC LIMIT 1").fetchone()
+        if (
+            row is not None
+            and now is not None
+            and row["outcome"] == "started"
+            and now - row["attempted_ms"] < 30_000
+        ):
+            # Let an in-flight HTTP request finish. A previous failure or stale
+            # acknowledgement still applies, and a stuck attempt will alert.
+            row = db.execute(
+                "SELECT * FROM attempts WHERE outcome!='started' ORDER BY id DESC LIMIT 1"
+            ).fetchone()
         return dict(row) if row else None
 
 

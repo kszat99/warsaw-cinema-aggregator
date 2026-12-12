@@ -10,12 +10,16 @@ from cinema_agg import config
 from cinema_agg.build import PosterService
 
 
-def test_optional_poster_key_is_read_from_environment():
+def test_optional_poster_key_is_read_from_environment(monkeypatch):
     try:
-        with patch.dict('os.environ', {}, clear=True):
+        # Clear only the setting under test. Clearing/restoring all environment
+        # variables loses empty Git configuration values in Windows child processes.
+        with monkeypatch.context() as environment:
+            environment.delenv('TMDB_API_KEY', raising=False)
             importlib.reload(config)
             assert config.TMDB_API_KEY == ''
-        with patch.dict('os.environ', {'TMDB_API_KEY': ' placeholder '}):
+        with monkeypatch.context() as environment:
+            environment.setenv('TMDB_API_KEY', ' placeholder ')
             importlib.reload(config)
             assert config.TMDB_API_KEY == 'placeholder'  # pragma: allowlist secret -- dummy test value
     finally:

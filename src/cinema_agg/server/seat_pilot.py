@@ -523,7 +523,8 @@ def probe(client: httpx.Client, job: Mapping[str, Any]) -> dict[str, Any]:
         ):
             return {**empty, "outcome": "invalid_data"}
         city_result = city_probe(
-            client, f"https://tickets.cinema-city.pl/order/{event}"
+            client, f"https://tickets.cinema-city.pl/order/{event}",
+            expected_cinema=str(job["cinema_id"]),
         )
         return {
             **empty,

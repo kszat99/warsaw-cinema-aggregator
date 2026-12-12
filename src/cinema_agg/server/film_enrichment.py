@@ -74,6 +74,18 @@ def publish(engine: Engine, snapshot: str, selected: list[dict[str, Any]],
                 "SELECT f.id,f.tmdb_id FROM film_aliases a JOIN films f ON f.id=a.film_id "
                 "WHERE a.identity_key=:key"
             ), {"key": key}).mappings().first()
+            if alias and alias["tmdb_id"] is not None and not tmdb_id:
+                # A title alias is not permission to adopt a verified same-title
+                # film. Keep unknown provider identities in a separate namespace.
+                discriminator = hashlib.sha256(json.dumps([
+                    metadata.get("director"), metadata.get("production_year"),
+                    metadata.get("original_title")
+                ], ensure_ascii=True).encode()).hexdigest()[:16]
+                key += "|provisional:" + discriminator
+                alias = db.execute(text(
+                    "SELECT f.id,f.tmdb_id FROM film_aliases a JOIN films f ON f.id=a.film_id "
+                    "WHERE a.identity_key=:key AND f.tmdb_id IS NULL"
+                ), {"key": key}).mappings().first()
             # Exact-title-only aliases are provisional, not proof of identity.
             if alias and tmdb_id and alias["tmdb_id"] not in (None, tmdb_id):
                 key += f"|tmdb:{tmdb_id}"
@@ -140,6 +152,14 @@ def publish(engine: Engine, snapshot: str, selected: list[dict[str, Any]],
                     "ON CONFLICT(snapshot_id,ordinal) DO UPDATE SET film_id=excluded.film_id, "
                     "enriched_at_ms=excluded.enriched_at_ms,payload_id=excluded.payload_id"
                 ), links)
+                db.execute(text(
+                    "INSERT INTO film_discovery SELECT :film,generated_at_ms,generated_at_ms,:starts,"
+                    "'retained_screening_evidence' FROM imports WHERE id=:snapshot "
+                    "ON CONFLICT(film_id) DO UPDATE SET first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),"
+                    "last_seen_ms=max(last_seen_ms,excluded.last_seen_ms),"
+                    "first_screening_ms=min(first_screening_ms,excluded.first_screening_ms)"
+                ), {"film": identity, "snapshot": snapshot,
+                    "starts": min(selected[i]["starts_at_ms"] for i in references[offset:offset + 50])})
             linked += len(links)
     return linked
 

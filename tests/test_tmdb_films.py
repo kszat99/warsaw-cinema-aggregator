@@ -1,4 +1,6 @@
 import asyncio
+import json
+import time
 from unittest.mock import patch
 
 import httpx
@@ -73,6 +75,19 @@ def test_extended_edition_matches_base_identity_and_reuses_details(tmp_path):
     assert rows[0]["title"].endswith("WERSJA ROZSZERZONA")
 
 
+def test_complete_provider_metadata_still_resolves_identity_for_ratings(tmp_path):
+    row=dict(title='Avengers: Koniec gry',year='2019',film_metadata=dict(
+        director='Anthony Russo',cast='Robert Downey Jr.',genres='Action',
+        runtime_minutes=181,source_url='https://cinema.example/film'))
+    async def run():
+        client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r:httpx.Response(200,json=movie())))
+        with patch('cinema_agg.tmdb_films.httpx.AsyncClient',return_value=client):
+            await TMDBFilmService(tmp_path/'complete.json').enrich([row],Posters())
+    asyncio.run(run())
+    assert row['film_metadata']['tmdb_id']==299534
+    assert row['film_metadata']['runtime_minutes']==181
+
+
 def test_known_year_mismatch_does_not_assign_metadata(tmp_path):
     row = {"title": "Avengers: Koniec gry", "year": "2026", "film_metadata": {}}
 
@@ -134,7 +149,7 @@ def test_source_runtime_and_year_are_preserved_with_per_field_provenance(tmp_pat
         "production_year": 2019,
         "runtime_minutes": 200,
         "source_url": "https://cinema.example/film",
-        "director": "Cinema director",
+        "director": "Anthony Russo",
         "synopsis_excerpt": None,
         "cast": "",
     }
@@ -162,6 +177,25 @@ def test_source_runtime_and_year_are_preserved_with_per_field_provenance(tmp_pat
     assert metadata["runtime_scope"] == "cinema_film_page"
     assert metadata["field_sources"]["runtime_minutes"] == source["source_url"]
     assert "synopsis_excerpt" not in metadata["field_sources"]
+
+
+def test_complete_cached_identity_cannot_override_conflicting_cinema_director(tmp_path):
+    path=tmp_path/'cache.json'
+    path.write_text(json.dumps({'299534': dict(tmdb_id=299534,display_title='Avengers: Koniec gry',
+        original_title='Avengers: Endgame',director='Anthony Russo, Joe Russo',genres='Action',
+        release_date='2019-04-24',release_year=2019,checked_at=time.time())}))
+    row=dict(title='Avengers: Koniec gry',year=None,film_metadata=dict(tmdb_id=299534,
+        director='Different Director',cast='Different Actor',genres='Action',runtime_minutes=181,
+        source_url='https://cinema.example/film',field_sources=dict(runtime_minutes='https://www.themoviedb.org/movie/299534')))
+    async def run():
+        client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: (_ for _ in ()).throw(AssertionError('Use cached details'))))
+        with patch('cinema_agg.tmdb_films.httpx.AsyncClient',return_value=client):
+            await TMDBFilmService(path).enrich([row],Posters())
+    asyncio.run(run())
+    assert row['metadata_reason']=='Cinema director conflicts with TMDB candidate'
+    assert 'tmdb_id' not in row['film_metadata']
+    assert 'runtime_minutes' not in row['film_metadata']
+    assert row['film_metadata']['director']=='Different Director'
 
 
 def test_verified_year_conflict_fills_poster_and_reuses_evidence(tmp_path):

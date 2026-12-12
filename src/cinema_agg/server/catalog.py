@@ -10,7 +10,7 @@ from sqlalchemy import Engine, text
 from .contracts import SnapshotView, utc_datetime
 from .database import require_schema
 from .repository import SnapshotNotFound
-from .schedule_sources import SCHEDULE_CINEMAS
+from .schedule_sources import SCHEDULE_CINEMAS, VERIFIED_OUTCOMES
 from .seat_providers import NAMES, PROVIDERS
 
 WARSAW = ZoneInfo("Europe/Warsaw")
@@ -164,7 +164,7 @@ def date_catalog(
                 "stored_unverified",
                 "unverified",
             ] = "stored_unverified" if count else "unverified"
-            if outcome == "accepted":
+            if outcome in VERIFIED_OUTCOMES:
                 verification = "verified"
             elif outcome == "day_elapsed_retained":
                 verification = "elapsed_retained"

@@ -44,6 +44,27 @@ def test_count_and_three_read_only_requests():
     assert len(calls) == 3 and all(r.method == 'GET' for r in calls)
     assert result['diagnostics']['sales_stop_at'] == '2026-10-01T17:30:00'
 
+@pytest.mark.parametrize("title,event_title,expected", [
+    ("Carrie | FEDERA", "Carrie | FEDERA", "success"),
+    ("Carrie", "Carrie | FEDERA", "data_validation_error"),
+])
+def test_simultaneous_halls_require_one_exact_advertised_title(title,event_title,expected):
+    payloads = responses()
+    event = payloads[0][0]
+    event["title"] = event_title
+    payloads[0].append({**event, "id": "456", "title": event_title + " (Sala 2)"})
+    calls = []
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(200, json=payloads[len(calls)-1])
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        result = probe(client, "33127", START, title=title)
+    assert result["outcome"] == expected
+    if expected == "success":
+        assert result["diagnostics"]["event_id"] == "123"
+    else:
+        assert len(calls) == 1
+
 
 def test_missing_or_different_showtime_never_uses_nearest_event():
     for payloads, start in [(responses(missing=True),START), (responses(),START+MINUTE)]:
@@ -56,6 +77,37 @@ def test_explicit_sales_unavailable():
     result,calls = run(responses(available=False))
     assert result['outcome'] == 'sales_unavailable' and len(calls) == 2
     assert result['available'] is None
+
+
+def test_unnumbered_offer_skips_map_and_preserves_ticket_quantity_separately():
+    payloads = responses()
+    payloads[1][0]['saleInfo']['primarySale']['availablePlaces'] = [
+        dict(id='allocation', placeType='UNNUMBERED', remainingQuantity=32)]
+    result, calls = run(payloads)
+    assert result['outcome'] == 'availability_only'
+    assert len(calls) == 2
+    assert all(result[k] is None for k in ('available','unavailable','capacity'))
+    assert result['diagnostics']['remaining_tickets'] == 32
+    assert result['diagnostics']['remaining_quantity_known'] is True
+
+
+def test_multiple_unnumbered_offers_do_not_sum_shared_inventory():
+    payloads = responses()
+    payloads[1][0]['saleInfo']['primarySale']['availablePlaces'] = [
+        dict(id='normal', placeType='UNNUMBERED', remainingQuantity=32),
+        dict(id='reduced', placeType='UNNUMBERED', remainingQuantity=32)]
+    result, calls = run(payloads)
+    assert result['outcome'] == 'availability_only' and len(calls) == 2
+    assert result['diagnostics']['remaining_tickets'] is None
+
+
+@pytest.mark.parametrize('quantity', [-1, True, '32', 1_000_001])
+def test_invalid_unnumbered_quantity_is_not_accepted(quantity):
+    payloads = responses()
+    payloads[1][0]['saleInfo']['primarySale']['availablePlaces'] = [
+        dict(id='allocation', placeType='UNNUMBERED', remainingQuantity=quantity)]
+    result, calls = run(payloads)
+    assert result['outcome'] == 'data_validation_error' and len(calls) == 2
 
 
 @pytest.mark.parametrize('kwargs', [{'wrong_event':True}, {'duplicate':True}])

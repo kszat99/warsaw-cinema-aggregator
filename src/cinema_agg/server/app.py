@@ -16,8 +16,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .catalog import CinemaCatalog, DateCatalog, cinema_catalog, date_catalog
 from .contracts import ScreeningPage
 from .database import SchemaUnavailable, database_engine, require_schema
+from .discovery_views import DiscoveryPage, discovery_page
 from .logging import logger
 from .movie_groups import GroupingChanged, GroupingTooLarge, MoviePage, movies_page
+from .rating_views import RatingsView, ratings_view
 from .repository import SnapshotNotFound, screenings_page
 from .response_cache import CacheBusy, ResponseCache, context
 from .settings import Settings
@@ -185,6 +187,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         date: Annotated[CalendarDate | None, Query()] = None,
         cinema_ids: Annotated[list[str] | None, Query(max_length=23)] = None,
         q: str | None = Query(default=None, min_length=1, max_length=200),
+        film_id: str | None = Query(default=None, pattern="^[a-f0-9]{32}$"),
     ) -> Response:
         if offset and (snapshot_id is None or grouping_revision is None):
             raise HTTPException(
@@ -203,6 +206,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 cinema_id,
                 tuple(sorted(set(cinema_ids or []))),
                 q,
+                film_id,
             )
 
             def build() -> bytes:
@@ -217,6 +221,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         target_date=date,
                         cinema_ids=cinema_ids,
                         q=q,
+                        film_id=film_id,
                     )
                     .model_dump_json()
                     .encode()
@@ -258,6 +263,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (SQLAlchemyError, SchemaUnavailable) as exc:
             raise unavailable(exc, request) from None
 
+    @app.get("/api/v1/discovery", response_model=DiscoveryPage)
+    def discovery(request: Request) -> DiscoveryPage:
+        from datetime import UTC, datetime
+
+        try:
+            return discovery_page(engine, int(datetime.now(UTC).timestamp()*1000))
+        except (SQLAlchemyError, SchemaUnavailable) as exc:
+            raise unavailable(exc, request) from None
+
     @app.get("/api/v1/dates", response_model=DateCatalog)
     def dates(
         request: Request,
@@ -287,6 +301,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         except SnapshotNotFound:
             raise HTTPException(status_code=404, detail="Snapshot not found") from None
+        except (SQLAlchemyError, SchemaUnavailable) as exc:
+            raise unavailable(exc, request) from None
+
+    @app.get("/api/v1/films/{tmdb_id}/ratings", response_model=RatingsView)
+    def film_ratings(request: Request, tmdb_id: Annotated[int, Path(ge=1, le=2**31-1)]) -> RatingsView:
+        from datetime import UTC, datetime
+
+        try:
+            result = ratings_view(engine, tmdb_id, int(datetime.now(UTC).timestamp()*1000))
+            if result is None:
+                raise HTTPException(status_code=404, detail="Verified film not found")
+            return result
         except (SQLAlchemyError, SchemaUnavailable) as exc:
             raise unavailable(exc, request) from None
 

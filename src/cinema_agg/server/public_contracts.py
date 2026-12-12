@@ -6,6 +6,20 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
+class TicketPriceView(BaseModel):
+    kind: Literal["from", "normal", "estimated", "unknown"] = "unknown"
+    amount_grosz: int | None = None
+    currency: Literal["PLN"] = "PLN"
+    offer: str | None = None
+    zone: str | None = None
+    fees_included: bool = False
+    online_fee_grosz: int | None = None
+    online_total_grosz: int | None = None
+    checked_at: datetime | None = None
+    stale: bool = False
+    reason: str = "not_collected"
+
+
 class FilmView(BaseModel):
     id: str
     identity_status: Literal["tmdb_verified", "provisional"]
@@ -19,6 +33,7 @@ class FilmView(BaseModel):
     genres: str | None = None
     production_year: int | None = None
     tmdb_id: int | None = None
+    ratings_url: str | None = None
     poster_url: str | None = None
     field_sources: dict[str, str] = Field(default_factory=dict)
     source_urls: list[str] = Field(default_factory=list)
@@ -58,6 +73,7 @@ class ObservationView(AttemptView):
     available: int | None = None
     unavailable: int | None = None
     capacity: int | None = None
+    remaining_tickets: int | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class FreshnessView(BaseModel):

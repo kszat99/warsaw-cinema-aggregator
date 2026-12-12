@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly bounded retry of unresolved future cinema dates
+
+[Timer]
+OnCalendar=*-*-* *:15:00 UTC
+RandomizedDelaySec=120
+Persistent=true
+Unit=cinema-horizon-retry.service
+
+[Install]
+WantedBy=timers.target

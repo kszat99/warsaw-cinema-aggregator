@@ -14,6 +14,51 @@ from pathlib import Path
 from .settings import Settings
 
 MANAGED = re.compile(r"managed-backup-(\d{8}T\d{12})\.sqlite3(?:\.gz)?$")
+DEPLOYMENT = re.compile(r"backup-pre-update-(\d{8}T\d{6})\.sqlite3(?:\.gz)?$")
+BACKUP_WARNING_BYTES = 6 * 1024**3
+BACKUP_URGENT_BYTES = 8 * 1024**3
+BACKUP_GRACE_MS = 10 * 60_000
+
+
+def capacity_advisory(total: int, newest_ms: int, now: int) -> dict[str, int | bool]:
+    """Allow a new rollback copy to finish compression before advising on size."""
+    deferred = (
+        BACKUP_WARNING_BYTES < total < BACKUP_URGENT_BYTES
+        and 0 <= now - newest_ms < BACKUP_GRACE_MS
+    )
+    return {
+        "backup_budget_bytes": BACKUP_WARNING_BYTES,
+        "backup_urgent_bytes": BACKUP_URGENT_BYTES,
+        "backup_capacity_deferred": deferred,
+        "backup_storage_warning": total > BACKUP_WARNING_BYTES and not deferred,
+    }
+
+
+def deployment_retention(folder: Path) -> tuple[list[Path], list[Path]]:
+    """Only timestamped copies created by the guarded deployment tool."""
+    rows = []
+    for path in folder.iterdir():
+        match = DEPLOYMENT.fullmatch(path.name)
+        if not match or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            stamp = datetime.strptime(match[1], "%Y%m%dT%H%M%S")
+        except ValueError:
+            continue
+        rows.append((stamp, path))
+    rows.sort(reverse=True)
+    keep = rows[:3]
+    weeks = {stamp.isocalendar()[:2] for stamp, _ in keep}
+    older = 0
+    for stamp, path in rows[3:]:
+        week = stamp.isocalendar()[:2]
+        if week not in weeks and older < 4:
+            keep.append((stamp, path))
+            weeks.add(week)
+            older += 1
+    return [path for _, path in keep], [
+        path for stamp, path in rows if (stamp, path) not in keep
+    ]
 
 
 def candidates(folder: Path) -> list[Path]:
@@ -138,7 +183,7 @@ def backup(database: Path, folder: Path) -> dict[str, object]:
     keep, remove = retention(folder)
     for old in remove:
         old.unlink()  # Exact managed filenames only, after a new valid copy exists.
-    archived = archive_old_managed(folder)
+    archived = archive_old_managed(folder, keep=1)
     return {
         "backup": target.name,
         "retained_managed": len(keep),
@@ -157,7 +202,17 @@ def main() -> None:
     path = args.database or Settings.from_environment().database_path
     result = backup(path, path.parent / "backups")
     if args.archive_old_rollback_copies:
-        result.update(archive_old_rollbacks(path.parent / "backups"))
+        result.update(archive_old_rollbacks(path.parent / "backups", keep=0))
+        # backup() above has already created and integrity-checked a fresh copy.
+        retained, retired = deployment_retention(path.parent / "backups")
+        reclaimed = sum(old.stat().st_size for old in retired)
+        for old in retired:
+            old.unlink()
+        result.update(
+            retained_deployment_copies=len(retained),
+            pruned_deployment_copies=len(retired),
+            deployment_bytes_reclaimed=reclaimed,
+        )
     print(json.dumps(result))
 
 

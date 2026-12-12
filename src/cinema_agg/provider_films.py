@@ -14,11 +14,13 @@ HOSTS = {
     "kinoteka": "kinoteka.pl",
     "multikino": "www.multikino.pl",
     "cinema_city": "www.cinema-city.pl",
+    "tecza": "kinotecza.pl",
 }
 CATALOGUES = {
     "kinoteka": "https://kinoteka.pl/repertuar/",
     "multikino": "https://www.multikino.pl/sitemap.xml",
     "cinema_city": "https://www.cinema-city.pl/filmy",
+    "tecza": "https://kinotecza.pl/repertuar/",
 }
 FIELDS = (
     "original_title",
@@ -41,6 +43,8 @@ def provider_for(screening):
         return "multikino"
     if screening.cinema_id == "kinoteka":
         return "kinoteka"
+    if screening.cinema_id == "tecza":
+        return "tecza"
     return None
 
 
@@ -49,7 +53,7 @@ def approved_url(url, provider):
         p = urlsplit(url)
     except ValueError:
         return None
-    prefix = "/film/" if provider == "kinoteka" else "/filmy/"
+    prefix = "/film/" if provider in {"kinoteka", "tecza"} else "/filmy/"
     if (
         p.scheme != "https"
         or p.netloc != HOSTS.get(provider)
@@ -71,7 +75,8 @@ def discover(html, provider):
                 label = urlsplit(url).path.rsplit("/", 1)[-1].replace("-", " ")
                 links.setdefault(title_key(label), set()).add(url)
     selector = (
-        ".e-movie__heading-link" if provider == "kinoteka" else 'a[href*="/filmy/"]'
+        ".e-movie__heading-link" if provider == "kinoteka" else
+        ".repertuar-wiersz-tytul a[href]" if provider == "tecza" else 'a[href*="/filmy/"]'
     )
     for anchor in soup.select(selector):
         label = anchor.get_text(" ", strip=True) or anchor.get("title") or ""
@@ -143,6 +148,25 @@ def parse_provider(html, url, provider):
             fields["provider_release_date"] = (
                 datetime.fromtimestamp(release / 1000, timezone.utc).date().isoformat()
             )
+    elif provider == "tecza":
+        heading = soup.select_one("h1")
+        title = heading.get_text(" ", strip=True) if heading else None
+        labels = [n.get_text(" ", strip=True) for n in soup.select(".repertuar-tag")]
+        fields["runtime_minutes"] = next((m[1] for label in labels if (m := re.fullmatch(r"(\d+) min", label))), None)
+        fields["genres"] = ", ".join(t for t in labels if t not in {"NAP", "PL", "DUB", "BO"}
+                                     and not re.fullmatch(r"\d+(?: min|\+)", t)) or None
+        description = soup.select_one(".repertuar-opis")
+        content = description.get_text("\n", strip=True) if description else ""
+        credit = re.search(r"(?:^|\n)\s*" + re.escape(film_title(title or "")) +
+                           r"\s*,?\s*reż\.\s*([^,\n]+),\s*([^\n]+?)\s+((?:19|20)\d{2}),\s*(\d+)[’']", content)
+        if credit:
+            fields.update(director=credit[1].strip(), country=credit[2].strip(), production_year=int(credit[3]))
+        elif title and re.match(r"^Villeneuve\s*:", title, re.I):
+            # Owner-identified director retrospective; corroborated during TMDB matching.
+            fields.update(director="Denis Villeneuve", director_scope="retrospective_label")
+        poster = soup.select_one("img.repertuar-plakat")
+        if poster:
+            fields["poster_url"] = poster.get("src")
     else:
         heading = soup.select_one("h1")
         title = heading.get_text(" ", strip=True) if heading else None

@@ -68,6 +68,19 @@ def positive(value: Any, maximum: int) -> int | None:
     return value if type(value) is int and 0 < value <= maximum else None
 
 
+def confirmed_tmdb_id(row: Mapping[str, Any]) -> int | None:
+    # The catalogue confirms director, cast and year for this exact asset code.
+    # https://www.cinema-city.pl/filmy/lalka/8384o2r
+    if (
+        PROVIDERS.get(row["cinema_id"]) == "cinema_city"
+        and row["title_raw"].strip().casefold() == "lalka"
+        and public_url(row.get("poster_url"))
+        == "https://www.cinema-city.pl/xmedia-cw/repo/feats/posters/8384O2R.jpg"
+    ):
+        return 1321666
+    return None
+
+
 def film_view(row: Mapping[str, Any]) -> FilmView | None:
     if not row.get("film_id") or not row.get("film_payload"):
         return None
@@ -97,6 +110,9 @@ def film_view(row: Mapping[str, Any]) -> FilmView | None:
             else None,
             production_year=positive(metadata.get("production_year"), 2200),
             tmdb_id=positive(metadata.get("tmdb_id"), 2**31 - 1),
+            ratings_url=f"/api/v1/films/{identity}/ratings" if (
+                identity := positive(metadata.get("tmdb_id"), 2**31-1)
+            ) else None,
             poster_url=public_url(payload.get("poster_url")),
             field_sources={
                 k: url
@@ -190,6 +206,10 @@ def observation(row: Mapping[str, Any]) -> ObservationView | None:
     return ObservationView(
         **a.model_dump(),
         kind=kind,
+        remaining_tickets=row.get("remaining_tickets") if (
+            kind == "booking_only" and type(row.get("remaining_tickets")) is int
+            and 0 <= row["remaining_tickets"] <= 1_000_000
+        ) else None,
         **(
             {k: row[k] for k in ("available", "unavailable", "capacity")}
             if kind == "seat_counts"
@@ -363,6 +383,7 @@ def availability_batch(
         )
         diagnostic = (
             f"json_extract({safe_json}, '$.transport_error') AS transport_error"
+            f", json_extract({safe_json}, '$.remaining_tickets') AS remaining_tickets"
         )
         legacy_ended = (
             "(s.provider IN ('bilety24_luna','bilety24_elektronik') "

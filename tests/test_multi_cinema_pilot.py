@@ -71,13 +71,15 @@ def test_city_alerts_recovery_and_status_include_cinema(engine, tmp_path, monkey
     plan(engine, NOW, cinema_id='1074')
     job = claim(engine, NOW)
     done(engine, job, 'network_error', NOW+1)
+    with engine.begin() as db:
+        db.execute(text("UPDATE seat_jobs SET state='done',retry_at_ms=NULL WHERE id=:id"), {'id':job['id']})
     path = tmp_path/'seats.sqlite3'
     original = alerts.report
     monkeypatch.setattr(alerts, 'report', lambda *a, **k: {**original(*a, **k), 'issues': []})
     messages = []
     monkeypatch.setattr(alerts, 'send_telegram', lambda msg, cfg: (messages.append(msg) or True, None))
     alerts.evaluate_alerts(path, NOW+1000, Settings())
-    assert 'Cinema City Arkadia' in messages[0] and 'FAILED' in messages[0]
+    assert 'Cinema City Arkadia' in messages[0] and 'PARTIAL COLLECTION' in messages[0]
     job = claim(engine, NOW+5*MINUTE)
     done(engine, job, 'success', NOW+5*MINUTE+1)
     alerts.evaluate_alerts(path, NOW+5*MINUTE+1000, Settings())

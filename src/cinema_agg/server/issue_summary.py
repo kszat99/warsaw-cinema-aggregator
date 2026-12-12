@@ -25,6 +25,7 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
                 "schedule_changed",
                 "verification_pending",
                 "tracking_excluded",
+                "retry_pending",
             )
         ):
             continue
@@ -38,6 +39,11 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
         if issue
         not in {"seat_incident_open", "seat_errors_in_window", "missed_jobs_in_window"}
     ]
+    if "jobs_with_stale_source" in services and not any(
+        row.get("state") == "stale_source" and row.get("starts_at_ms", 0) >= now
+        for row in data.get("evidence", {}).get("problem_jobs", [])
+    ):
+        services.remove("jobs_with_stale_source")
     active.sort(key=lambda item: (item["starts_at_ms"], item["cinema_id"]))
     lines = [
         "CURRENT OPEN ISSUES — "

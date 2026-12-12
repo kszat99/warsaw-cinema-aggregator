@@ -10,7 +10,7 @@ import httpx
 from .film_store import without_descriptions
 
 from .posters import choose_match, film_title
-from .film_identity import verify_candidates
+from .film_identity import people, verify_candidates
 
 
 class TMDBFilmService:
@@ -34,16 +34,6 @@ class TMDBFilmService:
         async with httpx.AsyncClient(timeout=15) as client:
             for row in rows:
                 previous = row.get("film_metadata") or {}
-                if all(
-                    previous.get(k)
-                    for k in (
-                        "director",
-                        "runtime_minutes",
-                        "cast",
-                        "genres",
-                    )
-                ):
-                    continue
                 title = film_title(row["title"])
                 year = str(previous.get("production_year") or row.get("year") or "")
                 lookup = title + (f" ({year})" if year else "")
@@ -185,6 +175,32 @@ class TMDBFilmService:
                             }
                         )
                         continue
+                # Title-only acceptance must not override independent provider people.
+                # Validate cached details too; field completeness is not identity proof.
+                director_source = previous.get("field_sources", {}).get("director", previous.get("source_url", ""))
+                if (previous.get("director") and metadata.get("director")
+                    and director_source
+                    and "themoviedb.org" not in director_source
+                    and not people(previous["director"]) & people(metadata["director"])):
+                    row["metadata_reason"] = "Cinema director conflicts with TMDB candidate"
+                    self.errors.append({"stage": "tmdb_identity", "title": title,
+                                        "reason": row["metadata_reason"]})
+                    # Remove stale identity-specific fields if input already carried
+                    # this candidate. Keep independent provider metadata/poster.
+                    if previous.get("tmdb_id") == identity:
+                        cleaned = dict(previous)
+                        cleaned.pop("tmdb_id", None)
+                        cleaned.pop("identity_evidence", None)
+                        field_sources = dict(cleaned.get("field_sources", {}))
+                        for field, url in list(field_sources.items()):
+                            if f"/movie/{identity}" in str(url):
+                                cleaned.pop(field, None)
+                                field_sources.pop(field, None)
+                        cleaned["field_sources"] = field_sources
+                        for field in ("release_date", "release_year"):
+                            cleaned.pop(field, None)
+                        row["film_metadata"] = cleaned
+                    continue
                 # Revalidate cached identity too; a poster alone isn't identity evidence.
                 matching = {
                     "id": identity,

@@ -17,7 +17,11 @@ PYTHON = "/opt/cinema-pilot/.venv/bin/python"
 UNITS = (
     "cinema-pilot-refresh",
     "cinema-horizon",
+    "cinema-horizon-retry",
     "cinema-film-enrichment",
+    "cinema-film-ratings",
+    "cinema-ticket-prices",
+    "cinema-discovery",
     "cinema-pilot-alerts",
     "cinema-pilot-heartbeat",
     "cinema-pilot-backup",

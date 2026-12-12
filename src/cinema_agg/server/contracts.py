@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
-from .public_contracts import AvailabilityView, FilmView
+from .public_contracts import AvailabilityView, FilmView, TicketPriceView
 
 
 def utc_milliseconds(value: datetime, source_timezone: str) -> int:
@@ -98,6 +98,7 @@ class ScreeningView(LegacyScreening):
     booking_link_kind: Literal["direct", "repertoire", "details", "unknown"] = "unknown"
     film: FilmView | None = None
     availability: AvailabilityView | None = None
+    ticket_price: TicketPriceView = Field(default_factory=TicketPriceView)
 
 
 class SnapshotView(BaseModel):

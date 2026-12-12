@@ -68,6 +68,7 @@ NAMES = {
     "muranow": "Kinomuranów",
     "iluzjon": "Kino Iluzjon",
     "ujazdowski": "Kino Ujazdowski",
+    "tecza": "Kino Tęcza",
 }
 RETRY_DELAY_MS = 30_000
 # Kinoteka/City reserve their request budgets. Wisla's 120s reserve prevents

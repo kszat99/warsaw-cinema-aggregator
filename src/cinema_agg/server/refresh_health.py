@@ -4,6 +4,7 @@ from typing import Any
 from pathlib import Path
 from sqlalchemy import text
 from .database import database_engine
+from .schedule_sources import SUCCESSFUL_OUTCOMES, VERIFIED_OUTCOMES
 
 
 def completion_result(
@@ -49,13 +50,13 @@ def listing_uncertainty_only(
         or not latest.get("finished_at_ms")
         or now - latest["finished_at_ms"] > 7 * 3600000
         or len(scopes) != latest.get("planned_scopes")
-        or not any(s["outcome"] == "accepted" for s in scopes)
+        or not any(s["outcome"] in VERIFIED_OUTCOMES for s in scopes)
     ):
         return False
     problems = [
         s
         for s in scopes
-        if s["outcome"] not in {"accepted", "day_elapsed_retained"}
+        if s["outcome"] not in SUCCESSFUL_OUTCOMES
         and not (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
     ]
     return bool(problems) and all(s["outcome"] == "empty_unconfirmed" for s in problems)

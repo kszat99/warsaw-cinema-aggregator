@@ -2,17 +2,18 @@
 
 import importlib
 import json
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 from typing import Any
 
 import httpx
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_record
-from .issue_summary import append_issue_summary
 from .pilot_health import (
     ISSUE_HELP,
     horizon_explanation,
@@ -21,9 +22,9 @@ from .pilot_health import (
     report,
     safe_label,
 )
-from .seat_incidents import incident_message
 from .seat_providers import cinema_name
 from .settings import Settings
+from .offsite import MAX_DATABASE, WARN_DATABASE
 
 RETRY_MS = 15 * 60_000
 MAX_DELIVERIES = 4
@@ -64,7 +65,8 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
         lines.extend(
             [
                 f"Database: {storage.get('database_bytes', 0) / 1024**2:.1f} MiB "
-                "| warning: 256 MiB | snapshot limit: 512 MiB",
+                f"| warning: {WARN_DATABASE / 1024**2:.0f} MiB | "
+                f"snapshot limit: {MAX_DATABASE / 1024**2:.0f} MiB",
                 f"Disk free: {storage.get('disk_free_bytes', 0) / 1024**3:.1f} GiB",
                 "Action: inspect metadata/schedule growth and retention; "
                 "backups have not been disabled by this warning.",
@@ -81,6 +83,15 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
                 "seat collection failed.",
             ]
         )
+    if issue == "ticket_prices_attention":
+        prices = data.get("ticket_prices", {})
+        lines.extend([
+            "Optional ticket prices only; schedule and seat collection are separate.",
+            "Price worker heartbeat: " + local_time(prices.get("heartbeat_ms")),
+            *[f"Provider {p['provider']}: {p['failures']} transport/access failures; pause until {local_time(p['cooldown_until_ms'])}" for p in prices.get("providers", [])],
+            *[f"{cinema_name(e['cinema_id'])}: {e['reason']}\nBooking: {e['booking_url']}" for e in prices.get("errors", [])],
+            "Inspect: sudo journalctl -u cinema-ticket-prices.service -n 20 --no-pager",
+        ])
     evidence = data.get("evidence", {})
     rows = (
         evidence.get("failed_attempts", [])
@@ -183,11 +194,35 @@ def send_telegram(message: str, settings: Settings) -> tuple[bool, str | None]:
         return False, "invalid_response"
 
 
+def health_report(path: Path, now: int) -> dict[str, Any]:
+    # Retry the read before any alert-state changes or outbound messages.
+    for attempt in range(3):
+        try:
+            return report(path, now, hours=24)
+        except OperationalError as error:
+            code = getattr(error.orig, "sqlite_errorcode", None)
+            if (
+                code is None
+                or code & 255 not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+                or attempt == 2
+            ):
+                raise
+            print(json.dumps({
+                "event": "alert_report_lock_retry",
+                "attempt": attempt + 1,
+                "sqlite_errorcode": code,
+            }), flush=True)
+            sleep(attempt + 1)
+    raise AssertionError("Unreachable")
+
+
 def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
+    from .notification_text import screening_message, service_message, summary_line
+
     started = monotonic()
     data = {
         "generated_at": datetime.fromtimestamp(now / 1000, UTC).isoformat(),
-        **report(path, now, hours=24),
+        **health_report(path, now),
     }
     # Delivery health cannot recursively generate its own delivery alert.
     current = set(data["issues"]) - {
@@ -195,6 +230,11 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
         "seat_errors_in_window",
         "seat_incident_open",
     }
+    if "jobs_with_stale_source" in current and not any(
+        row.get("state") == "stale_source" and row.get("starts_at_ms", 0) >= now
+        for row in data.get("evidence", {}).get("problem_jobs", [])
+    ):
+        current.remove("jobs_with_stale_source")
     screening_incidents = {i["fingerprint"]: i for i in data.get("seat_incidents", [])}
     current.update(
         k
@@ -262,6 +302,10 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                     if incident.get("tracking_excluded"):
                         state = "resolved"
                         evidence["resolution"] = "external_ticketing"
+                    if incident.get("retry_pending") and (
+                        not old or old["last_notified_ms"] == 0
+                    ):
+                        state = "verification_pending"
                     if (
                         old is None
                         and incident["recovery"]
@@ -269,7 +313,18 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                         and not incident.get("expected_cutoff")
                         and not incident.get("schedule_changed")
                     ):
-                        state = "pending_resolved"
+                        # A brief failure recovered before any notification: history only.
+                        state = "resolved"
+                    if (
+                        incident.get("recovery")
+                        and old
+                        and old["last_notified_ms"] == 0
+                    ):
+                        state = "resolved"
+                    if not incident.get("recovery") and incident["starts_at_ms"] < now:
+                        # Age-out is not recovery; leave evidence, never send a fake clear.
+                        state = "resolved"
+                        evidence["resolution"] = "historical_missing_snapshot"
                     evidence["screening_incident"] = incident
                 transition = old is None or state != old["state"]
                 if state in {"pending_open", "pending_resolved"}:
@@ -330,15 +385,11 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
             if monotonic() - started >= DELIVERY_START_BUDGET_SECONDS:
                 break  # Remaining messages stay queued; no false send failure.
             opening = item["state"] == "pending_open"
-            message = (
-                format_alert_message(item["fingerprint"], data)
-                if opening
-                else format_resolved_message(item["fingerprint"], data)
-            )
+            message = service_message(item["fingerprint"], data, resolved=not opening)
             incident = json.loads(item["evidence"]).get("screening_incident")
             if incident:
-                message = incident_message(incident)
-            message = append_issue_summary(message, data)
+                message = screening_message(incident)
+            message += "\n\n" + summary_line(data)
             success, error = send_telegram(message, settings)
             evidence = json.loads(item["evidence"])
             evidence["delivery"] = {

@@ -1,0 +1,9 @@
+[Unit]
+Description=Process cached schedule ticket-price jobs
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=61s
+AccuracySec=1s
+Unit=cinema-ticket-prices.service
+[Install]
+WantedBy=timers.target

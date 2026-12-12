@@ -64,7 +64,9 @@ def available_seats(layout: set[str], seats: Any) -> int:
     return len(seats)
 
 
-def probe(client: httpx.Client, booking: str) -> dict[str, Any]:
+def probe(
+    client: httpx.Client, booking: str, *, expected_cinema: str | None = None
+) -> dict[str, Any]:
     event = presentation_id(booking)
     headers = {
         "User-Agent": "Mozilla/5.0",
@@ -108,6 +110,20 @@ def probe(client: httpx.Client, booking: str) -> dict[str, Any]:
                 "outcome": "invalid_data",
                 "step": step,
                 "reason": "presentation_identity_mismatch",
+            }
+        if (
+            expected_cinema is not None
+            and str(presentation.get("locationId")) != expected_cinema
+        ):
+            return {
+                "outcome": "invalid_data",
+                "step": step,
+                "reason": "presentation_venue_mismatch",
+                "diagnostics": {
+                    "reason": "Booking API cinema does not match the scheduled cinema",
+                    "expected_cinema": expected_cinema,
+                    "returned_cinema": str(presentation.get("locationId"))[:20],
+                },
             }
         if presentation.get("isTicketingAllowedDuringSaleWindow") is False:
             return {"outcome": "closed", "step": step, "http_status": 200}
@@ -201,6 +217,8 @@ async def readiness() -> dict[str, Any]:
         fetch = make_fetch(client)
         # One date/venue; use tomorrow to ensure time for operator verification.
         rows = await fetch("1074", (now + timedelta(days=1)).date())
+        if not isinstance(rows, list):
+            raise ValueError("Unexpected Cinema City programme")
     future = [
         r
         for r in rows

@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 
-SCHEMA_REVISION = "0017_scope_evidence"
+SCHEMA_REVISION = "0023_ticket_prices"
 BUSY_TIMEOUT_MS = 5000
 
 
@@ -28,6 +28,11 @@ def _timing(event_name: str, **fields: object) -> None:
 
 class SchemaUnavailable(Exception):
     """The database must be initialized/upgraded by the operator."""
+
+
+def sqlite_busy(error: OperationalError) -> bool:
+    code = getattr(error.orig, "sqlite_errorcode", None)
+    return code is not None and code & 255 in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
 
 
 def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engine:
