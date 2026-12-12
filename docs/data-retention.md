@@ -1,5 +1,33 @@
 # Database retention plan
 
+## November 25 deployment rollback retention
+
+After a fresh managed backup passes integrity validation, the nightly job keeps
+the newest three updater-created rollback copies and one per four older ISO
+weeks. Only exact backup-pre-update-YYYYMMDDTHHMMSS.sqlite3[.gz] names qualify.
+Invalid timestamps, symbolic links and other manually named backups are excluded.
+This retires redundant deployment recovery copies while retaining live seat
+history and regular daily/weekly backups.
+
+## November 21 capacity review
+
+The live database is 503 MiB. The largest tables are seat jobs (86 MiB) and seat
+observations (86 MiB), with substantial indexes and durable screening/film
+history. Only about 5 MiB is on the freelist, so vacuuming would not address
+most growth. Raw observation history remains retained.
+
+The offsite snapshot ceiling is now 1024 MiB and database growth warns at
+768 MiB. Cloud storage warns at 3 GiB and refuses uploads at 4 GiB, reserving
+twice the current database size plus 64 MiB for upload/maintenance as before.
+Both current and hidden object versions count toward that budget.
+This capacity extension gives time to plan archival before the next warning;
+it does not bound lifetime seat-history growth.
+
+The local policy keeps one immediately usable raw managed backup and compresses
+older retained copies after an uncompressed SHA256 round trip. Seven daily and
+up to four older weekly copies remain retained. After a verified local backup,
+all deployment rollback copies become checksum-verified gzip archives.
+
 Implemented and deployed 2026-10-12 at 16:21:53 CEST, schema 0016.
 The first live cleanup finished at 16:22:48 CEST. Daily retention is enabled.
 
@@ -139,3 +167,14 @@ full decompressed SHA256 round-trip required before removing each original. Manu
 backup files remain protected. Restore an archive to a separate scratch file with
 `gzip -dc archived.sqlite3.gz > restore-test.sqlite3`, then validate integrity and
 expected table counts before use. Health storage totals include managed archives.
+
+
+## December 4 local backup capacity advisory
+
+Local retained-copy size warns above6GiB after a10minute grace from the latest
+backup write, allowing a deployment copy to be compressed. At8GiB the warning is
+immediate. Low-disk thresholds remain15%/1GiB, independent of this grace.
+This changes the advisory, not retention or analytics preservation. Compression
+and retention remain enabled; manual copies remain protected. Backup-size alerts
+show actual retained-copy size, threshold and free disk rather than implying
+that an otherwise verified backup failed.

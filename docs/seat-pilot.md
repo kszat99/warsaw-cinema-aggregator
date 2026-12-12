@@ -1,5 +1,25 @@
 # Cinema seat collection on the VPS
 
+## December 2 — overnight Multikino feeds and missing Helios events
+
+The server collector converts Multikino business-day feeds into calendar-day
+scopes before publication. It reads the previous and current business days,
+retains only screenings whose actual Warsaw timestamp belongs to the target
+calendar date, and deduplicates identical entries. Adjacent scopes reuse fetched
+feeds. The initial pair is spaced by 45 seconds; normal inter-scope pacing remains.
+Only next-day shows before 06:00 qualify as business-day spillover. Other unexpected
+dates/cinema IDs remain validation errors. The configured calendar browsing horizon
+is unchanged; midnight shows enter it on their actual calendar date.
+
+A bad horizon retry scope is recorded and skipped without aborting repairs for
+other cinemas. Provider-supplied timestamps are never rewritten to force a match.
+
+Helios screening-endpoint HTTP 404 with provider code 420 and message
+`Nie znaleziono seansu` is classified as `screening_missing`, using the existing
+targeted schedule-verification workflow. Other HTTP errors keep their previous
+classification. A missing event alone establishes neither sold-out status nor
+cancellation, and historical missing seat counts remain missing.
+
 ## Current timing policy — October 1 evening
 
 Enabled: Kinoteka, seven Cinema City venues (Sadyba IMAX only), Novekino
@@ -722,6 +742,20 @@ physical seats, including permanent blocks; unavailable does not mean purchased.
 Room layouts are cached for six hours. Historical capacity corrections retain
 original values in observation diagnostics.
 
-Nightly backups retain three raw rollback originals and SHA256-verified gzip
-archives of older copies. The 4 GiB budget includes archives. See
+As of November 21, nightly backups retain one raw managed backup and
+SHA256-verified gzip archives of older managed and all deployment rollback
+copies. The 4 GiB budget includes archives. See
 [October 12 incident evidence](incident-2026-10-12-collection.md).
+
+
+## December 2 — Tęcza schedule only
+
+Kino Tęcza is included in regular schedule refresh and14-day horizon collection,
+with the existing cinema/date outcome and freshness monitoring. It is not in the
+seat-provider allowlist and creates no seat jobs. One monthly response is cached
+per run, with at most two attempts for a failed month; a second month is spaced
+45seconds apart. Cached dates add no per-date HTTP waits. Film-detail enrichment
+uses the existing7-day cache,3-second pacing and verified identity workflow.
+Rows explicitly lacking tickets keep their title/time but no invented booking URL
+or sold-out seat count. Blank dates remain unconfirmed rather than closed.
+Numbered MSI maps and unnumbered ticket selectors require separate seat tests.

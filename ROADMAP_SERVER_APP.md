@@ -1,10 +1,949 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated: 2026-11-01. **Status: automatic collection enabled for 20 venues: Kinoteka, seven Cinema City venues, Wisła, Atlantic, Amondo, Kultura, Elektronik, Luna, Helios Blue City and all five configured Multikino venues. Luna and some Elektronik events expose booking availability only, not seat counts.**
-
-This is the working plan for a maintainable server application and an L2/support/incident engineering portfolio project. Reliability must be demonstrated through measurements and recovery exercises. Smoke tests establish that sampled requests worked, not production guarantees.
+Updated 2026-12-12 · **Next step — establish a reproducible release baseline.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
 
 ## Resume here
+
+Follow A–F below for current priorities. Section 11 retains the original engineering acceptance criteria. Earlier dated entries describe what was true at the time. Record measurements, failures and recovery evidence for the L2/support portfolio as work progresses.
+
+### A. Reproduce the deployed release first
+
+- [ ] **Start here.** Inventory the branch, working tree, installed package, deployed units and migration head. Identify the source, tests, prototype and documentation required to rebuild. Separate generated outputs, private captures, credentials and local state. Preserve existing edits.
+- [ ] Review the changes for secrets, commit in logical groups and verify the development branch is backed up remotely. Keep the public site's separate main checkout intact.
+- [ ] Reproduce the CI checks. Review the ten loop-variable warnings in film enrichment, resolve the remaining backend lint findings and track dependency deprecations. Run offline tests, strict types, wheel installation and migration checks from a fresh checkout.
+- [ ] Record the source commit, wheel digest, schema revision and rollback package for each release. Compare the rebuilt package with the installed files and explain any differences before deploying.
+
+**Done when** a fresh checkout can reproduce the running features and migrations without relying on untracked files. Save the build, test and rollback evidence.
+
+### B. Make current health actionable
+
+- [ ] Recheck Wisła's December 12 missing listing against subsequent refreshes and prior evening patterns. Keep retained listings unconfirmed until evidence supports a change. Check the stale price and the December 11 cluster of ratings, notification, retention and price warnings against job timings and database waits.
+- [ ] Share incident classification between health reporting and alert delivery. Separate active failures, uncertain data and historical observations. Test recovery, expected cutoff, schedule change and elapsed unrecovered events. Ageing out must never generate a false recovery.
+- [ ] Measure health query duration, payload size and lock waits as history grows. Keep the default report compact and retrieve detailed evidence on demand. Extract classification, queries and formatting incrementally with regression tests.
+
+**Done when** the operator can reconcile each active warning with its affected provider, venue, date or screening and see the delivery state. Compare before/after timings and retain historical evidence.
+
+### C. Debug the existing live preview
+
+- [ ] Fix first paint. Prefer today in Warsaw, then the next relevant date. Distinguish loading, expired fallback, unconfirmed listings and genuinely empty results. Test midnight rollover, missing or malformed snapshots and failed refreshes.
+- [ ] Load the selected day first. Measure server filtering, compressed payloads, caching and on-demand week browsing. Preserve snapshot and grouping consistency across pages. Keep discovery, posters and rating failures independent of programme loading.
+- [ ] Preserve filters, focus, scroll and open details during refresh. Check rating summaries against detail views and show the affected cinema and date in uncertainty messages.
+- [ ] Audit representative bookings across providers, including unavailable sales, booking-only events, exact and estimated prices, online fees, free tickets and stale quotes. Document provider capabilities in one place. Track missing posters, Polish descriptions, unmatched identities and duplicate groups for review.
+- [ ] Add automated browser regressions for these states, search aliases, combinations of filters, long titles, missing artwork and keyboard navigation. Capture representative desktop and phone layouts.
+
+**Done when** a visitor can find a verified screening and reach the correct booking page even if optional data fails. Record cold and warm timings separately for SSH preview and staging. Initial staging targets are under 2 s to usable listings, under 1 s cached, under 100 ms for local filters and ideally under 500 KB of compressed initial data. Reassess against measured devices and networks.
+
+### D. Redesign desktop and mobile around finding a screening
+
+Use the [design brief](docs/WEBSITE_DESIGN_BRIEF.md) and [desktop research](docs/DESKTOP_DESIGN_RESEARCH.md). Test alternatives before settling the layout.
+
+- [ ] Desktop first. Bring search and dates forward, keep discovery accessible, compact cinema rows and make showtimes the strongest visual element. Explain price, fees, availability and observation age progressively. Design intentional poster fallbacks.
+- [ ] Add time, language and format filters, earliest-showing sort, shareable URLs and remembered cinema preferences. Evaluate price and rating sorts with unknown values.
+- [ ] Give phones a dedicated layout with reachable date controls, compact filters, touch-friendly showtimes, a detail sheet and reliable return to results. Test narrow screens, keyboard focus, contrast and slow connections.
+- [ ] Explain popularity as observed unavailable seats with coverage. Keep newly listed films, returning films and Polish or international release dates distinct.
+
+**Done when** desktop and phone users can find tonight's subtitled films at selected cinemas, compare prices and book without losing context. Record usability findings and visual regressions.
+
+### E. Stage and verify the public beta
+
+- [ ] Keep FastAPI, SQLite and systemd while measuring contention and load. Serve the read-only API through same-origin HTTPS with bounded requests, caching and compression. Keep SSH, diagnostics, administration and collection private.
+- [ ] Measure cold and warm concurrent traffic alongside scheduled jobs. Monitor latency, errors, cache behaviour, data age and public availability. Add privacy-conscious measurements for searches, empty results, filter use and outbound booking clicks.
+- [ ] Verify a clean release, migration, isolated restore, rollback and external outage/recovery alerts. Run the Section 11 reliability pilot for at least seven days including a busy evening. Keep the existing public site available through validation.
+
+**Done when** the public path meets the agreed performance and reliability criteria, rollback has been demonstrated and the cutover plan covers the Windows refresh and GitHub Pages fallback.
+
+### F. Expand after validation
+
+- [ ] Implement [native email notifications](docs/discovery-and-notifications.md) with confirmation, preferences, deduplication and unsubscribe. Evaluate watchlists, calendar export, price comparisons, last-chance screenings and occupancy trends using beta feedback.
+- [ ] Consolidate current status, architecture, runbooks and release evidence into linked documents. Keep the active checklist short and archive dated reviews separately.
+
+## Review and deployment history
+
+### December 12 — readiness review, 21:38 CET
+
+Read-only review. These measurements are a dated baseline. Recheck live status before repairs.
+
+- **Operations.** API ready, no failed units, acknowledged heartbeat, successful local and offsite backups, empty notification queue. Seat windows 7,988/7,992 successful (99.9%), zero missed or overdue. Four Wisła timeouts recovered. Two Elektronik incidents were expected cutoffs.
+- **Open alert.** Wisła returned an unconfirmed empty response for December 12 with one previously upcoming screening. Near-term refresh accepted 47/48 scopes. Horizon attempted 288/288, including 46 unconfirmed empty responses. Health also flagged historical seat incidents. Its read transaction took about 8.5 s.
+- **Enrichment.** Next 24 hours had 727/756 displayable prices and one stale quote. Of 141 active identities, TMDB covered 141, Letterboxd 123 and Filmweb 121, with 20 Filmweb unmatched and zero stale ratings. All three discovery lists were operational.
+- **Release.** Local HEAD c9fb94b was 75 commits ahead of the remote development branch. The VPS marker read 37a624a. All 81 compared server modules and migrations matched the working tree. There were 63 modified tracked files and 199 untracked files including outputs, with 18 untracked backend files including migrations 0018–0023.
+- **Checks.** 705 offline tests passed with five warnings. Strict mypy passed on 82 files. Basic Ruff passed. Extended backend Ruff reported 268 findings, including 247 long lines and ten loop-variable warnings.
+- **Browser.** The 6.7 MB fallback selected December 10 and showed zero results until live data showed 14 films and 24 remaining screenings on December 12. The local SSH preview took about 24 s through the final movie page. At 390 px wide the two discovery shelves pushed search below most of the first screen.
+- **Public site.** The separate December 12 static publication contained 5,385 screenings, 23 cinema health entries and zero published alerts. Its Windows task still runs at logon.
+
+### December 10 — health review and live-connected local preview
+
+Audit09:43CET: no current service warnings or failed systemd units. Seat coverage
+99.6% (7740/7768finished windows successful),missed0,overdue0.279heartbeat
+acknowledgements since deployment, no failures.18recent screening incidents:
+10recovered,1schedule change,4expected cutoffs,3upcoming Wisła NHEF events explicitly
+sales_unavailable. No major new collector outage found; no production code/settings
+changed. Latest near-term48/48refresh complete; horizon complete/no scope issues.
+PricesOK708/726next24hdisplayable,stale0; remaining unknowns kept conservative.
+All rating sources stale0/no pauses/config errors:159active,TMDB159checked,
+Letterboxd139collected,Filmweb137collected/22unmatched. Local/cloud backups succeed;
+DB729MiB,backups4.18GiB,disk22.20GiBfree. Notifications queue empty. Prior day's
+price/ratings/schedule warnings recovered automatically after the repairs.
+
+Live local preview now at http://127.0.0.1:8767/ (new port). Loopback-only Python
+server allowlists only public GET API routes and invokes existing SSH command
+access to read the VPS's localhost API. SSH forwarding is administratively disabled
+and remains disabled; no firewall/authentication/public exposure changes made.
+GETcinemas200,unapproved/admin API404,POSTmovies501 verified. Saved fallback
+refreshedDec10–16:342film groups,4924screenings,132stored rating identities,no rating
+fetch errors. Forthcoming discovery-only identities without stored ratings stay
+unrated. No extra cinema/ratings fetches initiated by preview reads.
+
+Browser loads saved data immediately with explicit capture timestamp, then real
+API programme/prices/seats/discovery pinned to a revision. Refresh every5minutes
+when visible/not reading details; manual “Odśwież dane” refresh preserves filters.
+Live rating/description reads on opening modal or inline details have5minute
+per-film cache. Failed refresh keeps last-good data with an explicit banner.
+Pending initial live data do not interrupt an open detail panel. Status distinguishes
+live server data from offline snapshot. All prior desktop features retained.
+
+Browser QA verified live banner,Dec10–16dates,film details with current scores,
+Polish description and both histogram types. Manual refresh preserved Ebenezer
+search andDec16selection (30screenings); initial saved-data paint was immediate
+while live connection loaded. No console errors. JavaScript/Python syntax checked.
+Read-only integration evidence:outputs/operations-review/2026-12-10/health.json.
+Local-only UI/bridge changes; production app untouched. README documents launch.
+
+### December 9 — local full-feature desktop preview
+
+Local prototype at http://127.0.0.1:8765/ refreshed forDec9–15. Export now reads all
+stored ratings/descriptions for film identities in the week plus all discovery
+entries, not merely five films per shelf. Single SSH session reads existing local
+public API sequentially; no extra cinema/ratings scraping or production changes.
+Programme remains pinned to one snapshot/grouping revision; export saved atomically.
+
+Film cards now show score/star badges and open detailed modal from title/poster.
+Existing details include original title/director/cast/genres/year/runtime, Polish
+Filmweb description, source score/vote counts, Letterboxd lazy embed and Filmweb
+histogram. When no base-film runtime exists, a single consistent screening runtime
+is labelled as a screening runtime, not silently promoted to film metadata.
+Prices preserve separate online fees and unknown/estimated labels. Seat status,
+booking links, popular/new shelves, upcoming releases, date/cinema/search filters
+and full-week film drilldown available. Fixed initial upcoming-list registration
+and duplicate entries on filter resets. Current time hides started screenings;
+capture date remains explicit. Legacy email form link retained.
+
+Browser QA: actual Letterboxd chart, Filmweb10buckets, description, three rating
+sources, separate2.20PLNfee, title-click details, upcoming10films/Polish dates,
+film-specific week browsing andDec15 selection passed. No JavaScript errors or
+horizontal overflow at desktop viewport. JavaScript/Python syntax checked.
+This is a local saved preview for design iteration, not the public-site cutover.
+### December 9 — collection repairs deployed and verified
+
+Release SHA256 ec5f4bdaed50bc0c006adf452c9927aa8f9f53d1b5bba61f3a911751da3b163b.
+Six source modules changed; guarded updater24.61seconds, schema unchanged, historical
+counts verified unchanged during deployment.705tests passed; typing82modules and
+lint passed. No host reboot, access change, request-rate increase or TLS bypass.
+
+Tęcza accepts both exact official MSI booking paths while retaining HTTPS, host,
+event-ID validation. Published booking path is preserved. Live December page parsed
+42screenings. Verified scoped repair used the adapter's cached monthly response:
+today/tomorrow both accepted4screenings; all12failed horizon dates rechecked,
+9nonempty scopes published and3empty/no-prior-data scopes safely reverified.
+Existing recovery evidence now marks earlier48-scope refresh complete_after_repair;
+horizon complete with no scope issues. Original failed runs/retry history retained,
+prior horizon status copied before repair, cohort age not reset artificially.
+
+Price expiry/refresh share one absolute boundary including the shift from distant
+3day validity to near-term1day validity. Helios retains6hour validity. Refresh is
+scheduled1hour ahead, normal pacing unchanged. Each worker pass reconciles older
+successful quotes in25-row write batches; in-flight leases/backoff/cooldowns
+protected. Live validation:181expired successful next24hquotes,zero scheduled
+incorrectly in future after reconciliation. New actual successful lookups from
+Multikino, CinemaCity, Wisła and Amondo saved with23hour refresh interval.
+Current next24h sample482/714displayable;179actionably expired quotes remain queued
+for paced catchup. Do not claim instant100%coverage or mark stale values fresh.
+Health/status/alerts now show displayable/expired coverage;3verified quotes expired
+for over30minutes trigger freshness attention even with healthy worker heartbeat.
+
+Muranów explicit no-places/sales-ended page classified sales_unavailable. Missing
+Amondo exact event classified listing_absent; ambiguous multiple matches stay
+invalid_data. Old quotes hidden in these states, rechecks paced; no sold-out count
+or alternate-date price invented.49old parser diagnostics queued for real recheck,
+not rewritten as resolved. Old errors remain visible until actual attempts replace
+them. Continued absent provider events may remain unknown.
+
+Overdue ratings take priority once retry time is due, before new-match searches.
+Normal night windows, request budgets, leases and error backoff retained. Safe
+transport categories logged; rating alerts identify stale source/film links,
+latest outcome and next eligible retry. Direct Letterboxd test returnedHTTP200;
+intermittent timeouts cannot be guaranteed away. Post-deployment Filmweb/TMDB stale0,
+Letterboxd stale2waiting existing retry times; no provider paused. Last valid
+ratings retained. Status attention remains honest while prices/ratings catch up.
+
+Post-health10:28CET: seat coverage99.5%,missed0,overdue0,API ready,no failed systemd
+units,notification queue empty. Remaining upcoming seat incident is Wisła NHEF
+Pikkuli explicitly unavailable, not reclassified or fabricated as recovered.
+Post-deployment local backup completed successfully; compression and normal
+retention reclaimed~710MiB. Evidence and operational repair script:outputs/operations-review/2026-12-09/.
+
+### December 9 — operational review (read-only; targeted repairs needed)
+
+Reviewed current health10:04CET and journals sinceDec6 16:45CET. API and seat worker
+active,zero automatic restarts.777heartbeat acknowledgements without failures;
+notification delivery queue empty. Latest24h seat coverage99.5%,7453/7490finished
+windows successful,zero missed/overdue. No missed jobs since prior review.38recent
+incident groups:12recovered,11schedule changes,8expected cutoffs,7remaining
+historical/current provider availability cases. Only current upcoming seat incident:
+Wisła NHEF Pikkuli, provider explicitly reports sales unavailable (not proof of
+sold-out seats or a collector outage).
+
+PRIORITY1: Tęcza monthly parser fails sinceDec7 19:49CET. Live repertoireHTTP200,
+actual official links now use `/MSI/OrderTickets.aspx?event_id=...`, while parser
+allows only `/MSI/Default.aspx`.42published links rejected. Whole month is rejected,
+so today/tomorrow refresh46/48accepted and future horizon12Tęcza scopes fail. Other
+cinemas continue updating and retained data are preserved. Three service warnings
+(latest partial, no fully complete refresh~44hours, horizon partial) share this
+root cause; they do not mean every cinema stopped updating. Fix precise approved
+endpoint support, preserve event identity/security checks, then verify real refresh.
+
+PRIORITY2: known price freshness scheduling bug remains unfixed. Sample10:05CET:
+next24h713supported jobs,663ever collected,474currently displayable,188expired
+quotes all scheduled too late to refresh. Full14days7311jobs,3755ever collected,
+3076displayable,596expired (468not due yet). CinemaCity369/371near-term displayable;
+Multikino66/180. Other missing prices include absent adult tariffs, unverified
+Bilety24 ticket/fee split and Amondo identity mismatches. Example La Gradiva source
+screeningDec11 12:30, current booking API returns onlyDec9 20:15 for same show;
+never substitute that other event. Fix refresh-vs-TTL boundary, monitor actual
+fresh/displayable coverage, then investigate booking/source mismatch classification.
+
+Ratings operational but partial freshness warning:158active identities/source;
+averages TMDB134,Letterboxd137,Filmweb131; Filmweb134histograms (3without average),
+23unverified identities. Letterboxd20not published;13timeout events since previous
+review with old good scores retained. Initial health showed5stale Letterboxd,
+1TMDB and1Filmweb; TMDB stale cleared during audit. No global cooldown/config
+errors; retries and new-film catchup continue. Investigate remaining stale entries
+and bounded transport behavior; do not bypass site access restrictions. Letterboxd
+graph remains external browser embed (sample visually verifiedDec6), Filmweb
+buckets persisted; do not claim a new full browser retest onDec9.
+
+Retention alertDec7 14:07resolved14:52; logs show deferred-busy cleanup operations,
+current retention complete with no backlog. Latest local backupDec9 03:30CET and
+cloud upload/restore~04:21CET successful. DB729MiB unchanged allocated size since
+Dec6,local backups4.14GiB (advisory6GiB),disk22.31GiBfree,B2stored1.83GiB. No storage
+warning. Host uptime~47days; maintenance/reboot remains separately planned.
+
+Evidence:outputs/operations-review/2026-12-09/{dec9-health.json,
+dec9-investigation.json,summary.json}. No collection code or server configuration
+changed in this review. Prioritize collection correctness before frontend work.
+
+### December 6 — operational review (read-only; price freshness repair needed)
+
+Reviewed live health at16:42CET and journals since theDecember4deployment.
+Core API/seat worker active with zero automatic restarts, no failed systemd units,
+619heartbeat acknowledgements without failed acknowledgements. Latest24h seat
+coverage99.9% (8304/8314finished windows successful),missed0,overdue0. Latest48/48
+near-term schedule scopes accepted;14day horizon completed. No current unresolved
+upcoming seat incidents. Telegram delivery queue empty.
+
+Since deployment:21screening incident groups in retained health evidence;7have
+recovery evidence,6schedule changes,6expected cutoffs,plus historical Amondo Amelia
+missing listing and Elektronik Pieśni lasu unavailable after start. These counts
+are historical, not21current outages. Three Cinema City windows missedDec5 10:20CET:
+Peppa Bemowo/Janki T+10 and Odyseja Arkadia T0. Local journal around that burst shows
+47Cinema City attempts, queue delays~170seconds, one database-busy deferral; current
+service has recovered. Review dispatch/deadline priority, do not call historical
+misses a current outage or assume the exact bottleneck without further evidence.
+
+Ratings operational:141active identities per source, no stale/configuration errors
+or paused providers. TMDB141checked (120nonnull averages,21without a score);
+Letterboxd123averages/vote counts,18not published; Filmweb115verified matches with
+histogram buckets (113nonnull averages,2without score),26identity-unverified.
+One Filmweb HTTP204 occurred since deployment; subsequent collection recovered.
+Letterboxd histogram is an external embed, not stored buckets: VPS HTTP probe403,
+but same official Forrest Gump embed rendered correctly in the browser. Filmweb
+histograms are stored and rendered locally; TMDB does not expose a distribution.
+
+IMPORTANT: price worker activity/collected counts hide a freshness scheduling gap.
+Sample16:45CET:742supported next24h screenings,700ever successfully collected,
+only90currently displayable.601expired quotes were not yet due for refresh.
+Distant-screening success schedules +3days, but display TTL tightens to1day once
+screening is within2days; queued next_attempt_ms is not adjusted at that boundary.
+This affects mainly Cinema City and Multikino, also Kinoteka/Elektronik. Provider
+circuits are not paused; last repairs' real successes remain valid, but prices
+cannot be described as fully operational. Priorities: align queue due times with
+freshness boundaries, protect near-term refresh capacity, and add displayable/
+stale coverage to health alerts. Do not simply extend TTL or relabel stale quotes
+as freshly checked.14day sample4697price jobs,4111ever collected,2847displayable.
+
+Only active service warning is3Muranów invalid_data records reported as time
+mismatch. Real GET for Najlepsza owsianka19:45Dec6 returned HTTP200 with explicit
+'Brak miejsc', omitting event date/time. Classify availability separately while
+preserving identity caution; do not infer free tickets or numeric sold-out capacity.
+Other missing prices include unverified Bilety24 ticket/fee splits and no verified
+adult tariff; preserve unknowns instead of guessing.
+
+Storage safe: live DB~729MiB (growth~7MiB sinceDec4), local backups3.99GiB versus
+6GiB advisory,22.58GiBfree. Local Dec6 03:30CET backup successful, cloud verified
+upload/restore04:20CET successful, B2~1.67GiB. No new capacity warning. Host uptime
+44days; pending host maintenance remains separate. No collection code or server
+configuration changed in this audit. Evidence:outputs/operations-review/2026-12-06/health.json.
+
+### December 4 — price failures repaired and deployed
+
+Five source modules updated through the guarded updater (30.87seconds); no schema
+change or loss of historical observation counts. Kinoteka GA route, Iluzjon exact
+published-link fallback, explicit free-ticket support, earlier-screening price
+refresh priority and provider-scoped circuit handling are live. Real VPS retries
+saved22PLN+1.50fee for WATCHDOCS Nakba,25PLN for Kandydaci Śmierci and verified0PLN
+for Elektronik Idzie Nowe. Cleared only the reviewed obsolete Kinoteka/Iluzjon
+circuits; explicit blocks remain protected.313legacy Multikino quotes queued for
+normal paced refresh and6known fixed endpoint failures queued. Fresh Multikino
+quotes now include actual online fee separation.
+
+Price healthOK, no paused providers. Backup advisory6GiB with10minute compression
+grace;8GiB immediate, low-disk thresholds unchanged. Backup succeeded11:48:55UTC
+(12:48:55CET), compression/normal retention reclaimed~711MiB. No analytics or manual
+backups deleted. Price/backup alerts now explain scope, reason and booking link
+where applicable. Full suite695passed, later added queue/free-ticket checks passed
+in92-test focused run; alert wording check also passed. Typing82modules and lint
+passed. Local prototype refreshed:457groups,11rating records.
+
+Seat coverage99.5%,zero missed/overdue at verification. Remaining separate current
+conditions: Luna explicitly ended ticket sales, Amondo Amelia absent from listing,
+and a stale-source skip; do not fabricate seat counts or resolve absent listings.
+Host maintenance/pending OS updates and reboot remain a separate scheduled task.
+
+### December 4 — pre-repair overnight audit (historical snapshot)
+
+Core healthy:99.5%seat windows successful,zero missed/overdue windows,latest48/48
+schedule scopes accepted,API/seat worker no unexpected restarts,163observed
+heartbeat acknowledgements without failures. Notifications drained. Ratings warning
+resolved07:20CET; current ratings/discovery/retention/offsite statusOK.
+
+Price warmup:745/754next24h jobs have fetched data;525displayable,including all386
+Cinema City screenings in that window.207/208near-term Multikino quotes still
+lack displayable split, mostly old cached rows without fee fields; prioritize
+these for actual paced refresh.14day queue5927jobs,2697collected,2267displayable.
+Kinoteka price circuit paused after numbered-seat ticket requests on GA events:
+correct /ga/tickets returns200 andWATCH DOCS normalny22+1.50. Add GA route and
+recognize that explicit normal label; individual400s must not pause all venue
+prices. Iluzjon two individual film URLs500 while ordinary control works: scope
+retries/circuit appropriately. Explicit free Elektronik ticket0/0 is wrongly
+rejected. Other conservative missing-price cases include moved Helios starts/404,
+Muranów date validation and one absent Amondo event.
+
+Recent seat failures: Młociny Chmurka provider unavailable,Helios Pikkuli temporary
+maintenance,Młociny Hokus repeated time changes. Current availability checks:
+Amondo Sekrety missing listing/old eventSOLD_OUT identity unconfirmed;Luna
+Narodzenie15:15explicitly ended booking,one stale-source window skipped.
+These are distinct from a core host outage; historical incidents remain retained.
+
+Backup advisory resolved: first seenDec3 22:33during deployment copy,notification
+cleared23:03. Local3.86GiB versus4GiB warning,22.59GiBdisk free. Local backup03:30
+and cloud upload/restore04:19 succeeded;B2stored1.60GiB. Managed copies2478.6MiB,
+7deployment copies1211.7MiB,legacy/manual262MiB. Price tables/indexes only3.8MiB;
+live DB715MiB,mostly seat/schedule history and indexes. Retention already compresses
+all but latest managed copy and bounds daily/weekly/deployment copies. Recommend
+backup grace/completed-state reporting and realistic e.g6GiB advisory rather than
+repeated transient4GiB alerts; do not delete analytics history or unreviewed manual
+copies. Host also has pending OS updates/reboot-required; schedule maintenance
+rather than interrupting collection during this audit.
+
+Evidence: outputs/operations-review/2026-12-04/overnight-review.json.
+No code,deployment,retention policy or manual cleanup changed in this audit.
+
+
+### December 3 — verified fee rules implementation
+
+User checked Wisła30+1.40, Luna25+2 (display27), Kultura weekday22 with no
+extra line. Provider resolver separates a known nominal ticket amount from an
+unknown internet fee for Atlantic/Tęcza/Amondo/Muranów/Iluzjon/Kultura. Wisła
+uses its strictly numeric NORMALNY label and actual returned total difference;
+no universal MSI fee formula. Luna supports only the reviewed NORMALNY27 price
+point as25+2, estimated when applied to another screening; other totals and
+unnumbered Elektronik remain unresolved. Kultura's exact reviewed weekday22
+point records fee0; no blanket zero-fee rule. Multikino subtracts the actual
+feePriceInCents field rather than a hardcoded fee. Cached compatible quotes can
+be reclassified with original timestamps retained and no extra network calls.
+Legacy Multikino records missing fee fields await their existing paced refresh.
+See docs/ticket-fee-discovery-2026-12-03.md for evidence and limitations.
+Deployment verified: guarded26.12-second update, no schema/history-count changes;
+689tests passed, mypy82files and lint/JS checks clean. Reclassified557cached quotes
+in short compare-and-swap batches without requests or altered check times.
+API-backed preview confirms Wisła30+1.40, Luna25+2 (price-point estimate),
+Kultura22+0 for the exact reviewed bookings. Preview refreshed451groups with
+929normal/estimated quotes at verification; pending backfill and unmatched fees
+remain explicit. API/seat worker/price timer active, API restart count0;
+managed backup completed, local backup total3.9GiB after cleanup.
+
+
+
+### December 3 — remaining fee discovery (research, not deployed)
+
+Investigated all remaining price systems using fresh upcoming bookings, public
+API/HTML/JS and official tariffs. Multikino exposes an explicit included fee
+field (current300grosz); sample21.90 splits18.90+3.00. Atlantic30,Tęcza25,
+Amondo26,Muranów28 match their published ticket fares. Iluzjon normal25 is readable;
+a shared2% fee translation is not proof of an active surcharge. These known
+nominal amounts should not be hidden merely because exact online fee is unknown.
+
+Manual verification narrowed to3 exact Dec4 bookings: Wisła16:20 event115795
+(label normal30, returned31.40), Luna16:30 event1029181 (returned27, nominal/
+commission unclear), Kultura17:45 event53916 (normal22, later fee unclear).
+All3 links returned200 and matching dates/times. No seats/cart/orders were
+created during research. No production pricing rules changed in this pass.
+Next: incorporate verified provider field semantics and report online fee unknown
+separately, then use the user's3 checks to finish the ambiguous mappings.
+See docs/ticket-fee-discovery-2026-12-03.md for evidence and direct booking links.
+
+
+### December 3 — Cinema City estimated adult prices enabled
+
+All seven Cinema City venues now participate in the paced price queue. Per exact
+booking, validate presentation ID, cinema location ID and Warsaw start; read one
+public presentation GET and use maxPrice minus220grosz internet fee. Explicit
+kind=estimated/reason=inferred_adult_from_screening_range; never a proven minimum.
+Only one understood available-seat range is accepted; hidden/multiple groups stay
+unknown. This user-approved inference matches seven manual venue checks and the
+current official tariff. Wednesday is taken from the actual event price, not a
+calendar override: Dec9 Arkadia ordinary2D20.90,4DX50.90,SadybaIMAX44.90, each
+plus2.20 online. Kinowa Środa excludes IMAX/4DX/ScreenX and holiday Wednesdays;
+special events may differ. Official tariff and terms linked in collection docs.
+
+Compatible wheel deployed; API/seat worker/price timer active. Planner includes all
+24 venues (raw tariff readers; ticket-only display still requires a split for
+other providers). Shared City price budget remains one request per minute across
+seven venues. Initial 14-day backfill is gradual. First14City quotes succeeded,
+no provider failures/cooldown at verification. New focused price/public API suite
+69passed, mypy82files clean, Ruff and JS syntax checks passed.
+
+
+### December 3 — ticket price and internet fee separation
+
+User confirmed normal versus family/card/concession categories for seven Cinema
+City venues and Ujazdowski. These examples are reference observations, not fixed
+venue tariffs. Main API/prototype price now means the ticket excluding internet
+fees; a separate fee field displays the online add-on. Mandatory hall/format
+supplements remain in the ticket. REST/Bilety24 split arithmetic is tested.
+Unseparated online quotes stay unknown, including older cached records until
+recollected. Automatic Cinema City labelled tariffs remain a follow-up. Ujazdowski now
+uses a verified same-session initial-form transition and validates exact event,
+start and single normal ticket (20.00 sample); no ticket quantities are submitted. The Północna sample is verified as location1096/Białołęka;
+seat probes reject a response for another cinema. See docs/ticket-price-collection.md.
+Deployment verified after the ongoing 48-scope refresh completed: guarded update
+20.37 seconds, protected historical counts unchanged, API/seat worker/timers active.
+Automatic price collection persisted Ujazdowski20.00 (online fee unknown),
+Kinoteka30.00+1.50 and Helios32.90+1.50. Five previously explicit Bilety24
+commission splits were retained without new requests; other unseparated legacy
+quotes remain unknown. Full suite668passed before the Ujazdowski extension;
+then65focused price/venue/dispatch and24public API checks passed; typing/lint clean.
+
+
+
+### December3 — screening price collection
+
+Implemented schema0023 and an independent durable price queue fed by committed
+schedule/horizon revisions. Initially16 researched venues; Ujazdowski brings the
+price-reader set to17 initially; the later explicitly estimated Cinema City
+fallback extends the price queue to all24 venues.
+API screenings/movie groups and the prototype display normal/from/unknown prices,
+category/zone,timestamp and fee uncertainty. No legacy public-site cutover.
+Single-seat availability filters cheaper Multikino zones and excludes sofas,
+packages and card offers;unverified final-fee arithmetic prevents an all-in minimum
+claim. Bilety24 supports verified available-seat category minima. Requests are
+paced/cached,with near dates first and gradual14-day backfill;provider access
+blocks/retries and price-worker health are monitored separately from seat checks.
+See docs/ticket-price-collection.md for refresh intervals,limits and operation.
+
+
+### December3 — ticket price feasibility (research only)
+
+Reviewed all24 schedule venues for unrestricted adult ticket prices. Named normal/
+general-public fares found for16 venues;Cinema City's seven venues expose ranges
+without verified adult-category mapping;Ujazdowski has published tariffs only.
+Confirmed Film Dnia15.00/16.50online for today's Rozważna i romantyczna.
+Use screening-specific categories and mandatory fees rather than a cheapest-price
+field or simple weekday rule. Price collection/display is not implemented. See
+docs/ticket-price-feasibility-2026-12-03.md for all venues,links,fees and limitations.
+
+
+### December 3 — Filmweb histogram repair
+
+Diagnosed the provider pause: Filmweb omits zero histogram buckets; the strict
+parser incorrectly rejected valid low-vote film responses, triggering a global
+validation-error circuit. Missing fields now default to zero only with an exact
+vote-total check; malformed explicit values remain rejected. A per-film histogram
+inconsistency cannot pause every film, while transport/access protections remain.
+Structured failure logs show film identity,source URL,HTTP status and validation
+code/counts. Deployed with history-count checks and a consistent rollback backup.
+Cleared only the diagnosed parser circuit, preserving the shared minute budget.
+All630 tests,strict typing and lint passed. The normal daytime worker and a
+subsequent automatic timer poll stored new sparse histograms successfully; Filmweb
+provider failures and cooldown are zero. See docs/film-ratings.md for evidence and
+refresh policy. This supersedes the earlier cooldown caveat below.
+
+
+### December 3 — deployment verified after interrupted session
+
+- Both additions are deployed on the VPS. The regular refresh completed48/48
+  cinema/date scopes. A targeted Tęcza14-day run completed13 accepted dates plus
+  one empty/unconfirmed date, preserving the existing programme. Current snapshot
+  contains58 Tęcza screenings and23 title groups;21 have enrichment records.
+- Filmweb has96 nonempty Polish descriptions stored (100 checked records), with
+  attribution exposed through the ratings API. Verified Forrest Gump in the local
+  prototype: Polish description, source link, score and vote histogram render.
+- All628 tests pass; strict typing over79 server files, configured lint and JS
+  syntax checks pass. Updated health fixtures to use the configured cinema count.
+  Fixed a pre-existing Windows test isolation issue: clearing/restoring the whole
+  environment removed empty Git config values from child processes; tests now
+  modify only the TMDB setting under test.
+- Seat collection remains unchanged: Tęcza schedule/metadata only. Overnight
+  scheduled-seat coverage99.7%, no overdue unfinished checks, no failed units.
+- Operational caveat: Filmweb automatic collection is currently in its persisted
+  cooldown after repeated invalid rating payloads; stored descriptions/ratings
+  remain served. Do not bypass the cooldown or describe enrichment as fully green.
+  Follow up with response diagnostics when eligible. Backup post-update cleanup
+  completed successfully; no outage or full disk was observed.
+
+### December 2 — Polish Filmweb descriptions and Tęcza schedule integration
+
+Implementation: schema0022 stores short Polish Filmweb descriptions separately
+from cinema/event metadata. Verified matching previews save descriptions alongside
+rating work; existing verified Filmweb matches receive one paced preview backfill.
+No extra nightly synopsis stream. Empty summaries are recorded as checked, and
+summary updates preserve rating observation timestamps. The existing ratings API
+exposes attributed descriptions; the Polish prototype displays them in film details.
+
+Tęcza joins the server schedule catalogue (24 venues; seat collection remains20).
+Its14-day window uses one monthly repertoire read, or two across months, cached
+within a collection run. Each failed month is bounded to two HTTP attempts.
+Explicit `Brak biletów` rows retain the screening with no booking link; absence of
+sales is not proof of full occupancy. Film pages provide posters/runtime/genres,
+and director/country/year where stated. Recognised exhibition labels are removed
+from matching titles while advertised titles remain available. Film-page reads
+are cached and spaced3seconds apart. Tęcza seats require a separate validated MSI
+parser/cutoff activation and are not enabled by this schedule change.
+
+Validation: production-copy migration preserved668 rating rows and protected
+history counts; integrity passed. Live repertoire returned56 screenings within
+December2–15 from one request, including one explicitly unavailable booking.
+Relevant94-test and97-test regression groups passed; the added unavailable-row
+regression and affected22 tests passed after the live edge case was found.
+Earlier research notes below describe the pre-approval state.
+
+
+### December 2 — description comparison; Tęcza integration deferred
+
+Owner requested a source comparison before restoring descriptions or fully adding
+Tęcza. Current enrichment/public film data intentionally omits synopsis/overview;
+`without_descriptions` also removes the retired fields from old cached payloads.
+No description collection/API/schema change has been deployed for this review.
+
+Sampled the current top five popular films: Igrzyska śmierci: Wschód słońca w dniu
+dożynek, Ebenezer, Hokus, Violetta Villas and Poznaj swojego teścia. All five matched
+on both sources. Filmweb Polish synopsis lengths: 30/20/18/12/29 words. Letterboxd
+English synopsis lengths: 35/43/53/52/53 words. Taglines are separate promotional
+slogans and must not be used as if they were plot summaries. The one-off sampler
+shared each provider's persisted minute budget and respected provider pauses;
+it did not modify ratings, matching decisions or scheduled jobs. Evidence:
+outputs/operations-review/2026-12-02/description-samples.jsonl.
+
+Proposed future preference: Filmweb short Polish synopsis, with explicitly labelled
+fallbacks/source attribution. Letterboxd JSON-LD synopsis is already returned with
+normal rating-page reads; Filmweb `plot.synopsis` is returned with matching previews
+but not rating-only responses. Save descriptions per verified film identity and
+retain them without additional nightly preview reads. Existing films can receive a
+bounded paced backfill if this feature is approved.
+
+Tęcza load estimate: one monthly HTML read (two when the window crosses months),
+not74 booking requests. There are31 distinct linked film pages to cache separately.
+Maelström page exposes title/series,88min,NAP,drama,16+,poster and showtimes but no
+synopsis/year/director. Violetta page additionally gives director/country/year in
+free text, mixed with event/Q&A promotion. Separate base-film facts from event text;
+strip only recognised exhibition labels such as Villeneuve while retaining the
+original advertised title. Do not copy a Q&A announcement to every screening.
+
+### December 2 — Kino Tęcza feasibility (not activated)
+
+Inspected https://kinotecza.pl/repertuar/ and anonymous booking pages from the VPS.
+The WordPress/Kadence site renders its monthly repertoire in HTML: 74 screenings,
+31 distinct advertised titles, December 2–29. There are 56 screenings within the
+current 14-calendar-day window. January (`?rep_m=2027-01`) explicitly says
+`Repertuar wkrótce`; a missing date must not be inferred to mean confirmed closure.
+Titles, times, version, runtime, age/genre, film-page links and posters are exposed;
+film detail pages can also provide production year/director in their text.
+
+Booking uses the existing MSI/ASP.NET family at https://bilety.kinotecza.pl.
+The normal hidden-state session handshake opens numbered seat maps without a
+browser or selecting seats. At 14:42 CET, event129 Violetta Villas (today18:00)
+returned SeatCount145, selectable controls135 and OccupiedSeats10; event90
+Villeneuve: Maelström (today20:30) returned 145/129/16. Numeric fields corroborate
+one another. Our current strict MSI parser rejects the absent visible capacity
+markers, so activation needs a tested Tęcza-specific count-source rule and host
+allowlisting rather than assuming the existing parser works unchanged.
+
+Event166 Mali detektywi i tajemniczy prezent (December6,12:00) is unnumbered and
+offers quantities0–4; this is booking availability only, not seat counts/capacity.
+Event128 Złudzenia z Yukushimy (today15:30) already reports sales unavailable.
+No sold-out/cutoff explanation or fabricated full-occupancy observation is justified.
+
+Next: catalogue/schedule adapter using one monthly response (two when the window
+crosses a month), MSI numbered-map support, availability-only handling for unnumbered
+events, existing enrichment/health integration, then a small monitored pilot and
+separate cutoff verification. Shared software does not establish a shared cutoff.
+No production catalogue, scheduling or collection changes made in this assessment.
+Research evidence: outputs/operations-review/2026-12-02/tecza/.
+
+### December 2 — Filmweb ratings activation
+
+Added Filmweb to the existing initial/nightly ratings worker with independent
+durable minute spacing, existing retry/backoff/circuit-breaker policy and the same
+active-film eligibility rules as Letterboxd. Search, candidate verification and
+rating retrieval each consume one separately paced request. No page visit triggers
+an upstream call. The API now serves Filmweb averages/vote counts and validated
+1–10 distribution buckets; the desktop prototype includes a labelled local chart.
+
+Matching requires a unique title/year/director candidate. For missing production
+years, exact original title plus a named director and uniqueness are required;
+known-year mismatches are rejected. Candidate checks and progress persist in SQLite.
+Unmatched identities remain explicit and are not reported as provider downtime.
+See docs/film-ratings.md for policy, unofficial access caveat and expected backlog.
+
+Production-copy migration preserved 546 rating records and existing provider
+budgets, preserved protected collection/history counts and passed SQLite integrity.
+Migration took 1.20 seconds including integrity verification. The guarded initial
+activation passed in 22.48 seconds; the final matching fallback passed its guarded
+update in 36.23 seconds. Schema 0021 and installed sources were verified. The
+normal scheduled worker matched Forrest Gump and saved 8.54855/10 from 1,051,335
+votes, with ten histogram buckets summing to that total. The public API returns
+the stored result; both Letterboxd and Filmweb charts rendered together in the
+browser. The prototype capture was refreshed from the live API (December 2).
+Ratings health is `ok`; initial Filmweb backlog is 122 eligible identities with
+one complete at verification, zero provider failures/cooldown and zero stale rows.
+The earlier strict missing-year decision for TMDB 62 was requeued with evidence
+retained for the deployed original-title/director policy; provider pacing was kept.
+A fresh post-deployment local backup completed successfully at 14:05 CET.
+114 relevant tests passed across ratings, API, health, discovery, database and
+backups; strict typing (77 files), configured lint and JS syntax checks passed.
+
+### December 2 — operational repairs
+
+Deployed six reviewed application files through the guarded updater; historical
+table counts were preserved and API/worker readiness passed. Maintenance took
+24.48 seconds in a verified quiet gap. Regression validation: 103 tests, strict
+backend typing (75 files), configured lint and whitespace checks passed.
+
+- Multikino: combine previous/current business-day feeds into actual Warsaw
+  calendar dates, deduplicate, cache adjacent feeds and retain conservative pacing.
+  Late-night screenings keep their actual timestamps. Unexpected scopes remain
+  errors; one bad retry scope no longer aborts all subsequent cinema repairs.
+- Discovery: defer known SQLite BUSY/LOCKED contention to the next normal poll,
+  retain published lists and committed provider pacing/reservations. Cache reuse
+  now checks both local lists and their error state. Live discovery API returned
+  HTTP 200 with all three lists `ok`, ten items each.
+- Booking identities: refreshed Helios Blue City and Multikino Targówek for
+  December 3 (37 and 49 accepted screenings). Both missing event IDs disappeared
+  from the fresh provider schedules. Twenty pending old checks were superseded;
+  the two earlier failed checks remain as history with schedule-removal evidence.
+  Current booking probes succeeded: Helios Pikkuli at 10:00, 132 available / 133
+  capacity; Targówek Hokus at 12:35, 39 available / 80 capacity. These are current
+  listings, not proof of a one-to-one replacement for the removed events.
+  Helios's explicit screening-not-found response now triggers the existing
+  targeted verification workflow rather than a generic upstream-error incident.
+
+Live horizon repair completed: all four December 15 scopes accepted (Młociny 4,
+Złote Tarasy 1, Targówek 4, Reduta 3). Horizon status is complete with no remaining
+scope issues. The regular refresh timer was restored after the repair; API, seat
+worker and both refresh/retry timers are active, with no failed systemd units.
+A fresh local backup passed and compressed the new deployment rollback copy.
+Final report: discovery `ok`, horizon `complete`, heartbeat acknowledged and alert
+evaluation successful. Current unresolved upcoming screenings: zero; service
+issues: zero. Rolling coverage is 99.8%, with zero missed/overdue windows. Historical
+seat incidents still make the detailed health command return ATTENTION/exit 1;
+this is not a new service outage. Database is about 606 MiB, local backups 3.46 GiB
+and disk free 23.7 GiB. Continue watching the existing 768 MiB database warning.
+Evidence and test output: outputs/operations-review/2026-12-02/. No missing
+historical seat counts were invented, and no alert records were erased.
+
+### December 2 — weekly operational review
+
+Read-only review of November 25–December 2. Seat windows: 51,121/51,259 successful
+(99.7%), zero missed or overdue. All 1,998 heartbeat attempts acknowledged and all
+670 evaluator runs completed. Seven daily offsite backups passed upload/restore
+verification. Ratings currently have zero stale records. The repaired Carrie
+collector saved later successful observations, including 20 available / 29 total
+at its final observed pre-start check.
+
+Outstanding work before further frontend development:
+
+- Correct Multikino trading-day/calendar-day handling. A live December 15 feed
+  for Młociny returned four December 15 screenings plus December 16 premieres at
+  00:05/00:15. Strict scope rejection also aborts horizon retry processing.
+  Four Multikino cinema/date scopes for December 15 currently need verification.
+  Preserve actual timestamps when routing overnight shows to calendar dates.
+- Verify two upcoming booking identities: Helios Pikkuli on December 3 at 11:00
+  explicitly returns screening-not-found; Multikino Targówek Hokus at 12:00 returns
+  event-details 404. Distinguish changed/removed schedules from transient API faults.
+- Harden discovery against recurrent SQLite contention. Weekly logs include
+  failed writes in discovery_upcoming.reserve and a failed discovery.revision
+  read. All discovery lists have recovered; avoid unsafe mutation replays.
+
+Storage is 587.7 MiB database, 3.42 GiB local backups and 1.53 GiB cloud, with
+about 23.8 GiB disk free. Local retention is holding, although history growth
+still requires review before the 768 MiB database warning. Audit evidence is in
+outputs/operations-review/2026-12-02/weekly.json. No production changes were made
+as part of this review.
+
+### November 25 — rollback retention, ratings eligibility, Amondo halls
+
+Nightly backup now retains the newest three updater-created rollback copies plus
+one per four older ISO weeks. Pruning follows integrity validation of a fresh
+managed backup. Only exact timestamped backup-pre-update names qualify, keeping
+manually named copies protected. Live execution retained seven deployment copies,
+retired sixteen redundant copies and reduced backup usage from 3.97 to 3.14 GiB.
+Regular daily/weekly retention and raw observation history are preserved.
+
+The overnight backup confirmed that future-listed films were marked inactive
+while fresh publication metadata links were incomplete, then reactivated during
+the day. Ratings planning now preserves eligibility through the last known
+upcoming screening. Records expire naturally at that time. Removed listings can
+therefore receive cache refreshes until their last known start. Updates older
+than 48 hours can catch up during the day with existing provider minute spacing.
+Both providers have successfully started refreshing the stale records.
+
+Amondo Carrie/FEDERA has two same-show/same-time events, with the second named
+Sala 2. A unique exact full advertised title now disambiguates them. Otherwise
+the ambiguity error remains. Live verification selected event 363877 and counted
+24 available / 5 unavailable / 29 capacity. Asterix event 363753 still returns 404
+for its seat plan. Its current finished/sold-out state cannot reconstruct missing
+earlier counts, which remain missing.
+
+66 targeted tests, strict typing and configured lint passed. Guarded deployment
+preserved historical table counts. Monitor the automatic ratings catch-up and
+the next scheduled Carrie check for persisted recovery evidence.
+
+### November 21 — heartbeat contention and backup capacity
+
+Alert evaluation now retries its initial read-only health report up to three
+times for SQLite BUSY/LOCKED errors, with one- and two-second backoff. Alert
+state mutation and message delivery are outside this retry, and persistent or
+unrelated failures still fail evaluation.
+
+Reviewed live growth at 503 MiB, chiefly retained seat jobs/observations and
+their indexes. Backup capacity is now 1024 MiB per database, with a 768 MiB
+warning. Cloud storage warns at 3 GiB and stops at 4 GiB, including hidden
+versions and the existing upload/repack reservation. The previous 2 GiB guard
+blocked today's upload despite only 1.04 GiB stored remotely. These are internal
+budgets and remain below B2's first 10 GB free storage allowance.
+
+Nightly local backup retains one raw managed copy, compresses older retained
+copies with SHA256 verification, and continues seven-daily/four-weekly retention.
+After a verified local backup, deployment rollback copies are all retained as
+checksum-verified gzip archives. Raw observation history is preserved. Targeted
+alert, heartbeat, health and backup tests passed (67 tests), plus strict typing
+and configured lint. An additional all-rollback compression regression passed,
+bringing the targeted total to 68. Guarded deployments completed with protected
+counts unchanged.
+
+Live verification on November 21: cloud upload and restore completed at 13:57 CET,
+with matching SHA256, integrity/foreign-key checks, and restored counts including
+377,031 seat observations. B2 storage is 1,243,308,093 bytes (1.16 GiB).
+Local backup/compression completed at 14:00 CET; local backups now occupy
+4,085,062,434 bytes (3.80 GiB), including ten managed and forty rollback gzip
+archives. One raw managed backup remains. Final evaluator status is success,
+heartbeat acknowledged (HTTP 200), and offsite status is ok. Relevant recovery
+notifications were delivered. Optional rating freshness and historical seat
+incident warnings remain separate.
+
+### November 10 — film-first desktop prototype
+
+The [local review build](prototype/README.md) uses a dated capture of the API's
+programme, availability, and discovery data. Review the poster shelves, date and
+cinema filters, film details, and showtime booking flow before connecting the UI
+to the live API. Mobile design follows desktop review.
+
+November 12 iteration uses a black/charcoal theme with lime accents, larger posters
+and shorter labels. Removed operational measurement totals from film dialogs.
+Letterboxd histograms use the official external iframe and load only when film
+details open. Prefer the verified Letterboxd film slug over the TMDB redirect
+for the embed. Verified the Godzilla Minus Zero histogram in both the local
+dialog and expanded programme details. External embeds can still be unavailable
+in individual browsers; retain the direct Letterboxd link.
+Preview data remains the November 10 capture, labelled as archival.
+
+### November 9 — discovery, heartbeat and local backup fixes
+
+Deployed with the guarded updater. New schedule snapshots carry film links only
+for identical upcoming screenings with unambiguous prior metadata. Restored
+seven exact Szwagier links in the live snapshot. Discovery evaluates upcoming
+availability against current links. A confirmed Cinema City catalogue asset
+links its 2026 Lalka screenings to the verified film in discovery and movie
+browsing. Independent Iluzjon classic links and stored observations are preserved.
+
+Health uses the last completed heartbeat during the first 30 seconds of an
+in-progress ping. The nightly backup job keeps one raw deployment rollback
+and checksum-verifies older copies as gzip archives. Managed retention continues
+to keep seven daily and up to four weekly recovery points. The 512 MiB offsite
+snapshot limit still applies, so track database growth separately from local
+archive usage.
+
+Live verification returned seven Szwagier screenings, one Lalka card in the
+popularity list and 163 listings via that card. The local backup completed and
+three archived rollback copies passed checksum verification, bringing local
+backup storage to 3.72 GiB. Readiness, heartbeat delivery and 573 tests passed.
+
+The later Ujazdowski repair records `confirmed_closed` when the official
+repertoire selects the requested Warsaw date and shows a single closure card
+with no showtimes. Regular refresh and horizon repair publish that cinema/date
+as verified with zero listings. Blank, mismatched and conflicting responses
+do not qualify. The November 18 horizon retry completed and published the
+closure while retaining the old snapshot. The full suite passed 582 tests.
+
+### November 5 — Amondo and Lalka repairs deployed
+
+See [repair release notes](docs/repairs-2026-11-05.md). Amondo now recognises
+unnumbered offers and returns booking availability with a separate remaining-ticket
+quantity; it does not request a numbered map for those events. A real worker
+diagnostic returned32remaining tickets for today's17:30festival screening, with
+all seat-count fields null. Independent provider-director conflicts now reject
+TMDB identities even when cached/complete; unverified aliases cannot adopt a
+verified same-title film. Discovery retains verified metadata over newer empty
+payloads. Audited Lalka correction relinked1,241retained screening references to
+modern TMDB1321666; old payloads, actual1968film and all seat observations preserved.
+Live popularity API now shows one modern Lalka entry,17,417observed unavailable
+seats across472measured screenings. Guarded deployment12:47CET/15.59s, migration
+count checks and rehearsals passed; full569tests plus subsequent targeted tests,
+types, configured lint and secret scan passed. Public Amondo quantity projection
+verified; ratings/discovery healthy. Existing Amondo incident awaits its next
+scheduled14:30CETcheck because diagnostics do not resolve scheduled incidents.
+Post-repair backup verified, backup-budget recovery delivered, rehearsal copies
+removed. Earlier failed observations remain unchanged.
+Next: native email matching/subscriber/outbox/provider work and responsive design.
+
+### November 5 — operational and discovery API review
+
+See [review and evidence](docs/operations-review-2026-11-05.md). Discovery is deployed
+and enabled: all three lists return10items; TMDB96/96activefilms, Letterboxd82/96
+with14unpublishedratings. Collection99.8%over48h, zero missed/overdue windows;
+571acknowledgedheartbeats, no current delivery backlog or failed units. Latest
+46-scope refresh and276-scope horizon complete; earlier horizon/backup-budget
+alerts recovered. Database383.48MiB unchanged in allocated size,25.62GiBfree.
+Before publishing discovery cards, repair Amondo's unnumbered festival event
+(salesInfo200/32remaining tickets but numbered-map404) and modern Lalka incorrectly
+linked to1968TMDB81315 in retained commercial metadata, splitting ranking totals.
+This review changed documentation only; original observations/alerts preserved.
+Native public email and frontend design remain upcoming work.
+
+### November 3 — discovery backend and API implementation
+
+Implemented stored top-ten popular/arrival lists, durable first-discovery facts,
+and paced/resumable upcoming-film discovery with verified country/type dates.
+New read-only `/api/v1/discovery` serves snapshots without provider calls or
+ranking work; `/api/v1/movies?film_id=...` selects screenings by film identity.
+Monitoring exposes individual list failures/freshness and preserves last-good
+data. Upcoming shares the ratings worker's durable TMDB budget; polling cannot
+double the source request rate. New UI and native email matching/delivery are not
+implemented in this step; existing public site and Forms subscriptions stay live.
+See [discovery API operations](docs/discovery-api.md) for semantics and release
+evidence. Full suite558passed; subsequent targeted checks/types/lint/secrets pass.
+Final production-copy migration preserved history and backfilled676first-seen
+facts in0.388s. Resource-limited list build18.489s/160.4MiB, max read transaction
+201.3ms. Production deployment and enabled timer verified November5; all three
+lists have successful published snapshots (see current review above).
+Next: verify initial upcoming list and then implement safe flexible notification
+matching, confirmed subscriber/outbox workflow and a free email delivery provider.
+
+### November 3 — discovery and native email requirements agreed
+
+Product decisions and proposed backend/API sequence are recorded in
+[discovery and notifications](docs/discovery-and-notifications.md), with a current
+scope summary at the top of the [design brief](docs/WEBSITE_DESIGN_BRIEF.md).
+Rank by unavailable-seat totals across seven completed days, accept partial
+coverage, and identify arrivals by first discovery in our listings. Upcoming now
+targets Polish releases within 90 days, including films already released abroad;
+advance bookings remain eligible. Ten entries per list, five initially visible on
+wide screens, filter-independent. Polish UI; responsive film-detail popup proposed.
+Native email replaces Forms/Apps Script with one-time/continuing alerts and a free
+delivery provider to be selected. Matching must support accents, English aliases
+and meaningful partial titles; prevent Opi/Chłopi substring collisions while allowing
+Avengers -> Avengers: Doomsday. Exact selected-film and broad query subscriptions
+are distinct. Current script's bidirectional substring matching is confirmed in
+source; production matching has not been changed here. No new discovery/subscriber
+endpoint, collector or sender has been enabled by this documentation update.
+Next: audit durable first-discovery/final-observation evidence, build stored list
+snapshots, then add typed read-only discovery API. Keep current collection running.
+
+### November 3 — paced film ratings backend
+
+Deployed and enabled November 3 at 13:46 CET (10.81-second guarded update), with
+73 active verified films registered from the freshly published programme.
+Implemented TMDB and Letterboxd latest score/count collection, verified-identity
+deduplication, persisted request budgets, initial lookups and active-film nightly
+refreshes (00:00–06:00 Warsaw). Read-only ratings API and health monitoring added;
+failed refreshes preserve last-good values. Migration rehearsed on a production
+copy; 74 active verified identities planned in 0.202s with history counts unchanged.
+Real isolated VPS requests successfully collected both sources. See
+[film ratings operations](docs/film-ratings.md) for deployment status and limitations.
+Letterboxd histogram is an official embed reference, not stored bucket counts;
+TMDB histogram is unavailable. No rating-over-time history. Frontend integration,
+on-demand iframe/CSP verification and display remain future work.
+
+### November3 — discovery feature scope before frontend design
+
+Two requested homepage poster carousels are captured in the
+[design brief](docs/WEBSITE_DESIGN_BRIEF.md): popular films over seven completed days
+and recent arrivals. Define ranking/coverage and verified release versus first-seen
+semantics before layout/implementation. Ratings research recommends TMDB score/vote
+count first; other services need supported access/display review. Current metadata
+lookup remains provider-first; the ratings backend is now implemented as above. Frontend redesign is
+deferred while page/feature scope is agreed.
+Letterboxd sandbox subsequently inspected: public-page rating parser/cache is
+reusable with expiry/failure-preservation fixes and a new verified film resolver.
+One ordinary VPS request succeeded with rating fields. Proposed bounded nightly
+refresh plus first-seen lookup is documented in the brief; no ratings collector is
+enabled at that research stage; implementation is recorded above. Historical sandbox ratings are not presented as fresh.
+Further research found Letterboxd's official histogram/weighted-rating iframe,
+supporting TMDB/IMDb identifiers. Evaluate a lazily loaded film-detail embed before
+custom histogram scraping; both chart endpoints returned403 from the VPS despite
+main-film-page200. Direct browser test of the official embed rendered its histogram
+and weighted score; parent-page/CSP integration remains open. User explicitly excludes
+rating-over-time history: current TMDB/Letterboxd score and vote count plus rating
+distribution only. Main experience remains selected-day programme grouped by film;
+inline film details/other dates are proposed before committing to full film pages.
+
+### November 3 — concise notifications and scoped retries
+
+Implemented and locally verified: short impact/action Telegram messages; retry-first
+seat notifications; recovery only after a successful observation; historical gaps
+kept out of current-service counts. Missing schedule listings are distinct from a
+stopped collector, including while the next batch runs. Added bounded hourly retries
+for unresolved future cinema/date scopes with persisted budgets, pacing and guarded
+publication. Seat history unchanged; unavailable booking never invents occupancy.
+531 tests, types/configured lint/source scan and isolated wheel installation pass.
+See [release notes](docs/alerts-2026-11-03.md) for behaviour and activation evidence.
+Deployed12:02CET with rollback protection in12.4seconds;96assets match/schema
+unchanged. Real scoped retry published Luna November5 (eight screenings) and Wisła
+November7 (one); warning resolved and recovery delivered. API/worker/heartbeat and
+alert delivery healthy;99.8%coverage with zero missed/overdue checks. Amondo booking
+uncertainty and DB early-warning remain explicit. Public website unchanged.
+
+### November 3 — alert assessment and proposed redesign
+
+See [the alert design proposal](docs/alert-design-proposal-2026-11-03.md) and
+[operations review](docs/operations-review-2026-11-03.md). Live read-only rechecks
+recover eight Luna November5 screenings and one Wisła November7 screening; saved
+overnight warnings have not been republished/cleared. Tonight's Amondo `Bez końca`
+has no successful seat observations; disabled booking must not create synthetic
+full-occupancy counts. Before frontend implementation, prioritise service-alert
+classification, bounded scoped horizon rechecks and concise impact/action-based
+alerts. These are proposed follow-ups, not implemented/deployed changes.
+
+### November 1 — website design research and first proposals
+
+Research and proposed feature placement are recorded in
+[the website design brief](docs/WEBSITE_DESIGN_BRIEF.md). First interactive proposals
+compare film-first desktop/phone browsing with a time-first phone alternative.
+They use illustrative data and are not an approved design or deployed frontend.
+Review browsing, filters, availability language and film-detail placement before
+implementation; test narrow screens and keyboard use. Keep analytics separate
+from the main booking journey and native email subscriptions as a later feature.
+The current website and collection services remain unchanged by this design work.
 
 ### November 1 — cleanup capacity and listing uncertainty repairs
 
@@ -1474,14 +2413,7 @@ Mobile gate: usable at 360/390 px widths without unintended horizontal scrolling
 
 ## 11. Implementation phases and completion gates
 
-Phase 0 code/checks are complete with owner credential rotation confirmation pending. Phases 1–5 are **in progress**, with the first Phase 6 read endpoint implemented early. The isolated Kinoteka pilot covers part of Phases 4–5; full provider coverage and load validation remain outstanding. Phases 7–9 are not complete; pilot service and local backup setup provide only an initial subset. Follow these delivery milestones; the technical phases below support them rather than requiring every infrastructure component first.
-
-### Delivery milestones (follow these when resuming)
-
-1. **Fresh screenings → DB → API:** working local pilot; broaden provider validation and improve completeness/error reporting before automatic refresh.
-2. **Seat observations → DB → API:** automatic observation runs for20venues. Stored availability, film metadata, grouped movies,14-day verification, pagination and bounded caching are implemented on the loopback API. Public frontend integration remains; slow-provider burst handling needs focused follow-up from October20 evidence.
-3. **Unattended VPS operation:** finish host security, backup/restore, scheduling, restart/recovery and alerts; prove continuous operation.
-4. **Website integration and usability:** API-backed frontend, mobile accessibility, freshness indicators and privacy-conscious visitor analytics.
+Use [Resume here](#resume-here) for the current work order. The original phase checklists below are historical acceptance criteria. Some unchecked items have since been implemented. Verify the dated evidence before reopening work or marking a gate complete.
 
 ### Phase 0 — Repository and baseline
 
@@ -1566,7 +2498,7 @@ scheduled observation coverage/errors/delay and local backup checks. Startup mis
 remain explicit. Telegram is configured on the VPS with durable delivery retries,
 deduplication and screening-specific recovery. Independent evaluator heartbeat
 monitoring is now deployed; a controlled outage/recovery exercise remains open.
-Public data design is documented in WEBSITE_DATA_SPEC.md; implementation is next.
+See WEBSITE_DATA_SPEC.md for the original design and docs/public-api.md for the API contract.
 
 - [x] Review live-site feature parity and define seat evidence, collection/freshness states, data gaps and acceptance cases in WEBSITE_DATA_SPEC.md (design only).
 - [ ] Versioned contracts, pagination/caching, safe status and private reports.
