@@ -104,7 +104,8 @@ def run(
         ).scalar_one()
     payloads = read_batches(
         reader,
-        "SELECT id AS page_key,id,payload FROM film_payloads WHERE id>:cursor ORDER BY id LIMIT 500",
+        "SELECT id AS page_key,id,payload FROM film_payloads WHERE id>:cursor ORDER BY "
+        "id LIMIT 500",
     )
     replacements = {}
     for row in payloads:
@@ -122,12 +123,14 @@ def run(
     scopes = {
         "screening_films": read_batches(
             reader,
-            "SELECT rowid AS page_key,* FROM screening_films WHERE rowid>:cursor ORDER BY rowid LIMIT 500",
+            "SELECT rowid AS page_key,* FROM screening_films WHERE rowid>:cursor ORDER "
+            "BY rowid LIMIT 500",
             0,
         ),
         "history_films": read_batches(
             reader,
-            "SELECT rowid AS page_key,* FROM history_films WHERE rowid>:cursor ORDER BY rowid LIMIT 500",
+            "SELECT rowid AS page_key,* FROM history_films WHERE rowid>:cursor ORDER "
+            "BY rowid LIMIT 500",
             0,
         ),
     }
@@ -141,7 +144,7 @@ def run(
                 continue
             replacement = replacements[row["payload_id"]]
             if row["film_id"] == new_film and replacement["previous_tmdb_id"] != old_id:
-                continue  # Already correctly attributed provisional history needs no rewrite.
+                continue  # Provisional history is already correctly attributed.
             key = (
                 {k: row[k] for k in ("snapshot_id", "ordinal")}
                 if scope == "screening_films"
@@ -166,15 +169,19 @@ def run(
                 if scope == "screening_films":
                     changed = db.execute(
                         text(
-                            "UPDATE screening_films SET film_id=:new,payload_id=:new_payload WHERE snapshot_id=:snapshot_id "
-                            "AND ordinal=:ordinal AND film_id=:old AND payload_id=:old_payload"
+                            "UPDATE screening_films SET "
+                            "film_id=:new,payload_id=:new_payload WHERE "
+                            "snapshot_id=:snapshot_id "
+                            "AND ordinal=:ordinal AND film_id=:old AND "
+                            "payload_id=:old_payload"
                         ),
                         params,
                     ).rowcount
                 else:
                     exists = db.execute(
                         text(
-                            "SELECT 1 FROM history_films WHERE history_id=:history_id AND film_id=:old AND payload_id=:old_payload"
+                            "SELECT 1 FROM history_films WHERE history_id=:history_id "
+                            "AND film_id=:old AND payload_id=:old_payload"
                         ),
                         params,
                     ).scalar()
@@ -182,7 +189,8 @@ def run(
                         continue
                     db.execute(
                         text(
-                            "INSERT INTO history_films VALUES(:history_id,:new,:new_payload,:first,:last) "
+                            "INSERT INTO history_films "
+                            "VALUES(:history_id,:new,:new_payload,:first,:last) "
                             "ON CONFLICT(history_id,film_id,payload_id) DO UPDATE SET "
                             "first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),last_seen_ms=max(last_seen_ms,excluded.last_seen_ms)"
                         ),
@@ -194,7 +202,8 @@ def run(
                     )
                     changed = db.execute(
                         text(
-                            "DELETE FROM history_films WHERE history_id=:history_id AND film_id=:old AND payload_id=:old_payload"
+                            "DELETE FROM history_films WHERE history_id=:history_id "
+                            "AND film_id=:old AND payload_id=:old_payload"
                         ),
                         params,
                     ).rowcount
@@ -205,7 +214,8 @@ def run(
                 ).hexdigest()
                 db.execute(
                     text(
-                        "INSERT OR IGNORE INTO film_link_corrections VALUES(:id,:scope,:key,:old,:old_payload,:new,:new_payload,:now,:evidence)"
+                        "INSERT OR IGNORE INTO film_link_corrections "
+                        "VALUES(:id,:scope,:key,:old,:old_payload,:new,:new_payload,:now,:evidence)"
                     ),
                     {
                         **params,
@@ -225,21 +235,30 @@ def run(
             )
             db.execute(
                 text(
-                    "UPDATE discovery_lists SET revision=NULL WHERE kind IN ('popular','arrivals')"
+                    "UPDATE discovery_lists SET revision=NULL WHERE kind IN "
+                    "('popular','arrivals')"
                 )
             )
             # Preserve earliest observed discovery when correcting an identity;
             # do not make an already known film look newly discovered today.
             db.execute(
                 text(
-                    "INSERT INTO film_discovery SELECT :new,min(first_seen),max(last_seen),min(starts),"
+                    "INSERT INTO film_discovery SELECT "
+                    ":new,min(first_seen),max(last_seen),min(starts),"
                     "'retained_screening_evidence' FROM ("
-                    "SELECT h.first_seen_ms AS first_seen,h.last_seen_ms AS last_seen,h.starts_at_ms AS starts "
-                    "FROM history_films f JOIN screening_history h ON h.id=f.history_id WHERE f.film_id=:new "
-                    "UNION ALL SELECT i.generated_at_ms,i.generated_at_ms,s.starts_at_ms FROM screening_films f "
-                    "JOIN screenings s ON s.snapshot_id=f.snapshot_id AND s.ordinal=f.ordinal "
-                    "JOIN imports i ON i.id=s.snapshot_id WHERE f.film_id=:new) HAVING count(*)>0 "
-                    "ON CONFLICT(film_id) DO UPDATE SET first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),"
+                    "SELECT h.first_seen_ms AS first_seen,h.last_seen_ms AS "
+                    "last_seen,h.starts_at_ms AS starts "
+                    "FROM history_films f JOIN screening_history h ON "
+                    "h.id=f.history_id WHERE f.film_id=:new "
+                    "UNION ALL SELECT "
+                    "i.generated_at_ms,i.generated_at_ms,s.starts_at_ms FROM "
+                    "screening_films f "
+                    "JOIN screenings s ON s.snapshot_id=f.snapshot_id AND "
+                    "s.ordinal=f.ordinal "
+                    "JOIN imports i ON i.id=s.snapshot_id WHERE f.film_id=:new) HAVING "
+                    "count(*)>0 "
+                    "ON CONFLICT(film_id) DO UPDATE SET "
+                    "first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),"
                     "last_seen_ms=max(last_seen_ms,excluded.last_seen_ms),first_screening_ms=min(first_screening_ms,excluded.first_screening_ms)"
                 ),
                 dict(old=old_film, new=new_film),

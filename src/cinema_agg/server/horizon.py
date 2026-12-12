@@ -124,7 +124,9 @@ def publish_horizon(
         if closed and (venue != "ujazdowski" or incoming or scope["count"] != 0):
             raise ValueError("Conflicting closure evidence in staged publication")
         if not closed and (
-            not incoming or len(incoming) * 2 < len(previous) or len(incoming) != scope["count"]
+            not incoming
+            or len(incoming) * 2 < len(previous)
+            or len(incoming) != scope["count"]
         ):
             current["outcome"] = (
                 "count_drop_quarantined"
@@ -159,7 +161,9 @@ def publish_horizon(
         if today - timedelta(days=1) <= r.starts_at.astimezone(WARSAW).date() <= last
     ]
     if not rows:
-        raise ValueError("Refusing to replace the entire schedule with an empty snapshot.")
+        raise ValueError(
+            "Refusing to replace the entire schedule with an empty snapshot."
+        )
     data = LegacySnapshot(generated_at=datetime.now(UTC), screenings=rows)
     prepared = prepare_snapshot(data, data.model_dump_json().encode(), "Europe/Warsaw")
     engine = database_engine(path, readonly=False)
@@ -268,7 +272,9 @@ async def retry_failed_scopes(path: Path) -> dict[str, Any]:
                         utc_milliseconds(row.starts_at, "Europe/Warsaw")
                     )
             except ValueError:
-                retry.update(outcome="scope_mismatch", error_type="ScopeValidationError")
+                retry.update(
+                    outcome="scope_mismatch", error_type="ScopeValidationError"
+                )
                 save_status(path, state)
                 continue
             if outcome == "empty_unconfirmed" and issue.get("previous_count", 0):

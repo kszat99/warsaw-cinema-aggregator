@@ -223,7 +223,8 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
         job = (
             connection.execute(
                 text(
-                    "SELECT provider_cinema,cinema_event,state,retry_at_ms,deadline_ms FROM seat_jobs WHERE id=:id"
+                    "SELECT provider_cinema,cinema_event,state,retry_at_ms,deadline_ms "
+                    "FROM seat_jobs WHERE id=:id"
                 ),
                 {"id": incident["failed_job_ids"][-1]},
             )

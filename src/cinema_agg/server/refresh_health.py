@@ -1,8 +1,10 @@
 """Keep uncertain listings distinct from a stopped or technically failing refresh."""
 
-from typing import Any
 from pathlib import Path
+from typing import Any
+
 from sqlalchemy import text
+
 from .database import database_engine
 from .schedule_sources import SUCCESSFUL_OUTCOMES, VERIFIED_OUTCOMES
 

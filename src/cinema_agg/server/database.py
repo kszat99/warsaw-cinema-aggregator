@@ -32,7 +32,10 @@ class SchemaUnavailable(Exception):
 
 def sqlite_busy(error: OperationalError) -> bool:
     code = getattr(error.orig, "sqlite_errorcode", None)
-    return code is not None and code & 255 in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+    return code is not None and code & 255 in {
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    }
 
 
 def database_engine(path: Path, *, readonly: bool, create: bool = False) -> Engine:

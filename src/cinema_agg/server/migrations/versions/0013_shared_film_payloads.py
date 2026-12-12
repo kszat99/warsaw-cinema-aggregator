@@ -30,12 +30,18 @@ def upgrade() -> None:
         for sql in (
             "CREATE TABLE film_payloads (id TEXT PRIMARY KEY, payload TEXT NOT NULL)",
             "INSERT INTO film_payloads SELECT film_payload_identity(payload), "
-            "film_payload_canonical(payload) FROM screening_films GROUP BY film_payload_identity(payload)",
-            "CREATE TABLE screening_films_compact (snapshot_id TEXT NOT NULL, ordinal INTEGER NOT NULL, "
-            "film_id TEXT NOT NULL REFERENCES films(id), enriched_at_ms BIGINT NOT NULL, "
-            "payload_id TEXT NOT NULL REFERENCES film_payloads(id), PRIMARY KEY(snapshot_id,ordinal), "
-            "FOREIGN KEY(snapshot_id,ordinal) REFERENCES screenings(snapshot_id,ordinal))",
-            "INSERT INTO screening_films_compact SELECT snapshot_id,ordinal,film_id,enriched_at_ms, "
+            "film_payload_canonical(payload) FROM screening_films GROUP BY "
+            "film_payload_identity(payload)",
+            "CREATE TABLE screening_films_compact (snapshot_id TEXT NOT NULL, ordinal "
+            "INTEGER NOT NULL, "
+            "film_id TEXT NOT NULL REFERENCES films(id), enriched_at_ms BIGINT NOT "
+            "NULL, "
+            "payload_id TEXT NOT NULL REFERENCES film_payloads(id), PRIMARY "
+            "KEY(snapshot_id,ordinal), "
+            "FOREIGN KEY(snapshot_id,ordinal) REFERENCES "
+            "screenings(snapshot_id,ordinal))",
+            "INSERT INTO screening_films_compact SELECT "
+            "snapshot_id,ordinal,film_id,enriched_at_ms, "
             "film_payload_identity(payload) FROM screening_films",
             "DROP TABLE screening_films",
             "ALTER TABLE screening_films_compact RENAME TO screening_films",

@@ -2,8 +2,9 @@
 
 import asyncio
 import re
+from collections.abc import Callable
 from datetime import UTC, date, datetime
-from typing import Callable, cast
+from typing import cast
 from urllib.parse import parse_qs, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 

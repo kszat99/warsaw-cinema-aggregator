@@ -14,6 +14,7 @@ from sqlalchemy.exc import OperationalError
 
 from .database import database_engine, require_schema
 from .heartbeat import evaluator_record
+from .offsite import MAX_DATABASE, WARN_DATABASE
 from .pilot_health import (
     ISSUE_HELP,
     horizon_explanation,
@@ -24,7 +25,6 @@ from .pilot_health import (
 )
 from .seat_providers import cinema_name
 from .settings import Settings
-from .offsite import MAX_DATABASE, WARN_DATABASE
 
 RETRY_MS = 15 * 60_000
 MAX_DELIVERIES = 4
@@ -39,7 +39,8 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
     ):
         lines = [
             "CINEMA PILOT: schedule listings need verification",
-            "Current refreshes are saving updates; previously listed screenings are now absent from some responses.",
+            "Current refreshes are saving updates; previously listed screenings are "
+            "now absent from some responses.",
         ]
     if issue == "horizon_refresh_attention":
         return "\n".join([*lines, *horizon_explanation(data)])[:3500]
@@ -85,13 +86,25 @@ def format_alert_message(issue: str, data: dict[str, Any]) -> str:
         )
     if issue == "ticket_prices_attention":
         prices = data.get("ticket_prices", {})
-        lines.extend([
-            "Optional ticket prices only; schedule and seat collection are separate.",
-            "Price worker heartbeat: " + local_time(prices.get("heartbeat_ms")),
-            *[f"Provider {p['provider']}: {p['failures']} transport/access failures; pause until {local_time(p['cooldown_until_ms'])}" for p in prices.get("providers", [])],
-            *[f"{cinema_name(e['cinema_id'])}: {e['reason']}\nBooking: {e['booking_url']}" for e in prices.get("errors", [])],
-            "Inspect: sudo journalctl -u cinema-ticket-prices.service -n 20 --no-pager",
-        ])
+        lines.extend(
+            [
+                "Optional ticket prices only; schedule and seat collection are "
+                "separate.",
+                "Price worker heartbeat: " + local_time(prices.get("heartbeat_ms")),
+                *[
+                    f"Provider {p['provider']}: {p['failures']} transport/access "
+                    f"failures; pause until {local_time(p['cooldown_until_ms'])}"
+                    for p in prices.get("providers", [])
+                ],
+                *[
+                    f"{cinema_name(e['cinema_id'])}: {e['reason']}\nBooking: "
+                    f"{e['booking_url']}"
+                    for e in prices.get("errors", [])
+                ],
+                "Inspect: sudo journalctl -u cinema-ticket-prices.service -n 20 "
+                "--no-pager",
+            ]
+        )
     evidence = data.get("evidence", {})
     rows = (
         evidence.get("failed_attempts", [])
@@ -128,8 +141,10 @@ def format_resolved_message(issue: str, data: dict[str, Any]) -> str:
     ):
         return (
             "CINEMA PILOT: refresh status reclassified\n"
-            "Recent batches are running and saving updates. Missing listings remain unresolved under the schedule-verification warning.\n"
-            "This is not confirmation of cancellation, an empty programme, or new verification of the retained listings.\n"
+            "Recent batches are running and saving updates. Missing listings remain "
+            "unresolved under the schedule-verification warning.\n"
+            "This is not confirmation of cancellation, an empty programme, or new "
+            "verification of the retained listings.\n"
             "Details: sudo cinema-pilot-status"
         )
     if issue == "horizon_refresh_attention":
@@ -313,7 +328,8 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                         and not incident.get("expected_cutoff")
                         and not incident.get("schedule_changed")
                     ):
-                        # A brief failure recovered before any notification: history only.
+                        # A brief failure recovered before any notification: history
+                        # only.
                         state = "resolved"
                     if (
                         incident.get("recovery")
@@ -322,7 +338,8 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                     ):
                         state = "resolved"
                     if not incident.get("recovery") and incident["starts_at_ms"] < now:
-                        # Age-out is not recovery; leave evidence, never send a fake clear.
+                        # Age-out is not recovery; leave evidence, never send a fake
+                        # clear.
                         state = "resolved"
                         evidence["resolution"] = "historical_missing_snapshot"
                     evidence["screening_incident"] = incident

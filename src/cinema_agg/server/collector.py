@@ -123,14 +123,23 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
                     if not cached_previous:
                         await asyncio.sleep(45)
                 legacy = await instances[cinema].fetch_screenings(day, client)
-                source = [LegacyScreening.model_validate(row.model_dump()) for row in legacy]
+                source = [
+                    LegacyScreening.model_validate(row.model_dump()) for row in legacy
+                ]
                 for row in source:
-                    instant = utc_datetime(utc_milliseconds(row.starts_at, "Europe/Warsaw")).astimezone(WARSAW)
+                    instant = utc_datetime(
+                        utc_milliseconds(row.starts_at, "Europe/Warsaw")
+                    ).astimezone(WARSAW)
                     if row.cinema_id != cinema or not (
                         instant.date() == day
-                        or (instant.date() == day + timedelta(days=1) and instant.hour < 6)
+                        or (
+                            instant.date() == day + timedelta(days=1)
+                            and instant.hour < 6
+                        )
                     ):
-                        raise ValueError("Multikino feed returned an unexpected cinema/day")
+                        raise ValueError(
+                            "Multikino feed returned an unexpected cinema/day"
+                        )
                 multikino_days[key] = source
             combined.extend(
                 row.model_copy(deep=True) for row in multikino_days[key]
@@ -139,7 +148,11 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
         for key in list(multikino_days):
             if key[0] == cinema and key[1] < previous:
                 del multikino_days[key]
-        return list({(row.booking_url, row.starts_at, row.title_raw): row for row in combined}.values())
+        return list(
+            {
+                (row.booking_url, row.starts_at, row.title_raw): row for row in combined
+            }.values()
+        )
 
     async def fetch(cinema_id: str, target: date) -> Programme:
         from .seat_providers import MULTIKINO_CINEMAS
@@ -164,7 +177,9 @@ def make_fetch(client: httpx.AsyncClient, *, database: Path | None = None) -> Fe
                         return CONFIRMED_CLOSED
                 else:
                     rows = await instance.fetch_screenings(target, client)
-            validated = [LegacyScreening.model_validate(row.model_dump()) for row in rows]
+            validated = [
+                LegacyScreening.model_validate(row.model_dump()) for row in rows
+            ]
         if database is not None:
             from .multikino_times import reconcile_booking_times
 
@@ -286,9 +301,15 @@ async def collect(
                     fetched_upcoming = sum(r.starts_at >= observed for r in fresh)
                     if closed:
                         if cinema_id != "ujazdowski":
-                            raise ValueError("Closure evidence from an unsupported cinema.")
+                            raise ValueError(
+                                "Closure evidence from an unsupported cinema."
+                            )
                         outcome = CONFIRMED_CLOSED
-                        rows = [row for row in rows if not scope_matches(row, cinema_id, target)]
+                        rows = [
+                            row
+                            for row in rows
+                            if not scope_matches(row, cinema_id, target)
+                        ]
                         accepted += 1
                     elif not fresh:
                         if (
@@ -371,7 +392,9 @@ async def collect(
         snapshot_id = None
         prepared = None
         if accepted and not rows and base_id is not None:
-            raise ValueError("Refusing to replace the entire schedule with an empty snapshot.")
+            raise ValueError(
+                "Refusing to replace the entire schedule with an empty snapshot."
+            )
         if accepted and rows:
             data = LegacySnapshot(generated_at=datetime.now(UTC), screenings=rows)
             prepared = prepare_snapshot(

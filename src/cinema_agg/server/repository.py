@@ -11,9 +11,9 @@ from sqlalchemy import Engine, text
 
 from .contracts import ScreeningPage, ScreeningView, SnapshotView, utc_datetime
 from .database import require_schema
+from .public_contracts import TicketPriceView
 from .public_projection import availability_batch, film_view
 from .ticket_prices import batch as prices_batch
-from .public_contracts import TicketPriceView
 
 
 class SnapshotNotFound(Exception):
@@ -41,7 +41,10 @@ def screenings_page(
     now = now if now is not None else int(datetime.now(UTC).timestamp() * 1000)
     with engine.connect() as connection, connection.begin():
         require_schema(connection)
-        snapshot_query = "SELECT * FROM imports WHERE id NOT IN (SELECT snapshot_id FROM snapshot_expirations)"
+        snapshot_query = (
+            "SELECT * FROM imports WHERE id NOT IN (SELECT snapshot_id FROM "
+            "snapshot_expirations)"
+        )
         if snapshot_id is not None:
             snapshot_query += " AND id = :snapshot_id"
         snapshot_query += " ORDER BY generated_at_ms DESC LIMIT 1"
@@ -193,7 +196,10 @@ def screenings_page(
                         + selection
                         + " FROM "
                         + joined
-                        + " WHERE s.snapshot_id=:snapshot_id ORDER BY s.starts_at_ms,s.ordinal LIMIT 10001"
+                        + (
+                            " WHERE s.snapshot_id=:snapshot_id ORDER BY "
+                            "s.starts_at_ms,s.ordinal LIMIT 10001"
+                        )
                     ),
                     params,
                 ).mappings()
@@ -225,7 +231,9 @@ def screenings_page(
                 raise SnapshotNotFound
             if include_public:
                 for first in range(0, len(rows), 200):
-                    prices.update(prices_batch(connection, rows[first : first + 200], now))
+                    prices.update(
+                        prices_batch(connection, rows[first : first + 200], now)
+                    )
                     projected.update(
                         availability_batch(connection, rows[first : first + 200], now)
                     )

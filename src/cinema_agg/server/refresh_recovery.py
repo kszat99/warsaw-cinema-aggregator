@@ -34,7 +34,8 @@ async def repair_transient_scopes(
                 dict(r)
                 for r in db.execute(
                     text(
-                        "SELECT * FROM fetch_results WHERE run_id=:id ORDER BY cinema_id,target_date"
+                        "SELECT * FROM fetch_results WHERE run_id=:id ORDER BY "
+                        "cinema_id,target_date"
                     ),
                     {"id": result["run_id"]},
                 ).mappings()

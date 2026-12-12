@@ -172,7 +172,10 @@ def probe(
                 outcome="screening_missing",
                 diagnostics=dict(
                     phase=phase,
-                    reason="Multikino event details returned HTTP 404; schedule verification required",
+                    reason=(
+                        "Multikino event details returned HTTP 404; schedule "
+                        "verification required"
+                    ),
                 ),
             )
         if code == 400 and phase == "seat_map":

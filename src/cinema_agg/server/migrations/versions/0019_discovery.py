@@ -24,9 +24,11 @@ def upgrade() -> None:
         "position INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,"
         "cycle_started_ms BIGINT NOT NULL DEFAULT 0)",
         "INSERT INTO discovery_upcoming(id) VALUES(1)",
-        "CREATE TABLE film_release_events (tmdb_id INTEGER NOT NULL,country TEXT NOT NULL,"
+        "CREATE TABLE film_release_events (tmdb_id INTEGER NOT NULL,country TEXT NOT "
+        "NULL,"
         "release_date TEXT NOT NULL,release_type INTEGER NOT NULL,"
-        "checked_at_ms BIGINT NOT NULL,PRIMARY KEY(tmdb_id,country,release_date,release_type))",
+        "checked_at_ms BIGINT NOT NULL,PRIMARY "
+        "KEY(tmdb_id,country,release_date,release_type))",
         "CREATE TABLE discovery_worker (id INTEGER PRIMARY KEY CHECK(id=1),"
         "heartbeat_ms BIGINT NOT NULL DEFAULT 0)",
         "INSERT INTO discovery_worker(id) VALUES(1)",
@@ -39,7 +41,8 @@ def upgrade() -> None:
         "SELECT f.film_id,min(h.first_seen_ms),max(h.last_seen_ms),min(h.starts_at_ms),"
         "'retained_screening_evidence' FROM history_films f JOIN screening_history h "
         "ON h.id=f.history_id GROUP BY f.film_id",
-        "SELECT f.film_id,min(i.generated_at_ms),max(i.generated_at_ms),min(s.starts_at_ms),"
+        "SELECT "
+        "f.film_id,min(i.generated_at_ms),max(i.generated_at_ms),min(s.starts_at_ms),"
         "'retained_screening_evidence' FROM screening_films f JOIN screenings s "
         "ON s.snapshot_id=f.snapshot_id AND s.ordinal=f.ordinal JOIN imports i "
         "ON i.id=s.snapshot_id GROUP BY f.film_id",
@@ -47,7 +50,8 @@ def upgrade() -> None:
         op.execute(
             "INSERT INTO film_discovery "
             + source
-            + " ON CONFLICT(film_id) DO UPDATE SET first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),"
+            + " ON CONFLICT(film_id) DO UPDATE SET first_seen_ms=min(first_seen_ms,"
+            "excluded.first_seen_ms),"
             "last_seen_ms=max(last_seen_ms,excluded.last_seen_ms),"
             "first_screening_ms=min(first_screening_ms,excluded.first_screening_ms)"
         )

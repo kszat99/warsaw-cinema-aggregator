@@ -132,7 +132,10 @@ def backup_and_verify(
     state["stored_bytes"] = stored
     # Keep the cloud budget independent of the per-file ceiling. Reserve a
     # conservative uncompressed upload plus temporary prune/repack headroom.
-    if stored >= STOP_STORAGE or stored + source.stat().st_size * 2 + 64 * 1024**2 >= STOP_STORAGE:
+    if (
+        stored >= STOP_STORAGE
+        or stored + source.stat().st_size * 2 + 64 * 1024**2 >= STOP_STORAGE
+    ):
         raise RemoteStorageBudgetExceeded("Offsite storage budget requires review")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     stage = folder / "cinema.sqlite3"

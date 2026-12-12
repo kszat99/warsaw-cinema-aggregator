@@ -5,8 +5,8 @@ import importlib
 import json
 import signal
 import sys
-from time import monotonic
 from datetime import datetime, timedelta
+from time import monotonic
 
 import httpx
 from sqlalchemy import text

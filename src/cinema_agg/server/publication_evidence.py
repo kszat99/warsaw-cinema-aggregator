@@ -102,7 +102,9 @@ def publish(
         )
         outcome = result["outcome"]
         accepted = outcome in VERIFIED_OUTCOMES
-        if accepted and (count != result["count"] or (count == 0) != (outcome == CONFIRMED_CLOSED)):
+        if accepted and (
+            count != result["count"] or (count == 0) != (outcome == CONFIRMED_CLOSED)
+        ):
             raise ValueError("Accepted scope does not match published row count")
         values = dict(
             snapshot_id=snapshot,

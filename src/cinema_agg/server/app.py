@@ -192,7 +192,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if offset and (snapshot_id is None or grouping_revision is None):
             raise HTTPException(
                 status_code=422,
-                detail="Pass snapshot_id and grouping_revision for subsequent movie pages",
+                detail=(
+                    "Pass snapshot_id and grouping_revision "
+                    "for subsequent movie pages"
+                ),
             )
         try:
             version = context(engine, snapshot_id)
@@ -305,11 +308,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise unavailable(exc, request) from None
 
     @app.get("/api/v1/films/{tmdb_id}/ratings", response_model=RatingsView)
-    def film_ratings(request: Request, tmdb_id: Annotated[int, Path(ge=1, le=2**31-1)]) -> RatingsView:
+    def film_ratings(
+        request: Request, tmdb_id: Annotated[int, Path(ge=1, le=2**31 - 1)]
+    ) -> RatingsView:
         from datetime import UTC, datetime
 
         try:
-            result = ratings_view(engine, tmdb_id, int(datetime.now(UTC).timestamp()*1000))
+            result = ratings_view(
+                engine, tmdb_id, int(datetime.now(UTC).timestamp() * 1000)
+            )
             if result is None:
                 raise HTTPException(status_code=404, detail="Verified film not found")
             return result

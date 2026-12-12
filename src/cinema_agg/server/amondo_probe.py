@@ -105,8 +105,11 @@ def probe(
             # The provider can put two halls under one show/start. Room suffixes
             # in the full advertised event title are part of screening identity.
             expected = " ".join(title.split()).casefold()
-            exact = [event for event in matches
-                     if " ".join(str(event.get("title", "")).split()).casefold() == expected]
+            exact = [
+                event
+                for event in matches
+                if " ".join(str(event.get("title", "")).split()).casefold() == expected
+            ]
             if len(exact) == 1:
                 matches = exact
                 details["event_selection"] = "exact_advertised_title"
@@ -143,7 +146,10 @@ def probe(
                 return result
         elif len(matches) != 1:
             details.update(
-                reason="Multiple booking events match the same show and start; hall or ticket variant is ambiguous",
+                reason=(
+                    "Multiple booking events match the same show and start; hall or "
+                    "ticket variant is ambiguous"
+                ),
                 matching_event_ids=[str(e.get("id"))[:12] for e in matches[:5]],
             )
             return result
@@ -223,7 +229,10 @@ def probe(
                 ticket_option_displayed=True,
                 remaining_quantity_known=len(places) == 1 and quantities[0] is not None,
                 remaining_tickets=quantities[0] if len(places) == 1 else None,
-                reason="Unnumbered ticket offer available; numbered seat map is not applicable",
+                reason=(
+                    "Unnumbered ticket offer available; numbered seat map is not "
+                    "applicable"
+                ),
             )
             result["outcome"] = "availability_only"
             return result

@@ -293,7 +293,9 @@ def movies_page(
             if film := films[row["ordinal"]]:
                 metadata[identities[row["ordinal"]][0]].append(film)
         for row in matched:
-            if film_id and not any(f.id == film_id for f in metadata[identities[row["ordinal"]][0]]):
+            if film_id and not any(
+                f.id == film_id for f in metadata[identities[row["ordinal"]][0]]
+            ):
                 continue
             indexed.setdefault(identities[row["ordinal"]][0], []).append(row)
         # Rows are ordered by start/ordinal; group ordering is earliest matching start.

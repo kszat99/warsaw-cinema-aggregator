@@ -61,8 +61,14 @@ def ratings_view(engine: Engine, identity: int, now: int) -> RatingsView | None:
                 text("SELECT * FROM film_ratings WHERE tmdb_id=:id"), {"id": identity}
             ).mappings()
         }
-        description = db.execute(text("SELECT * FROM film_descriptions WHERE tmdb_id=:id"),
-                                 {"id": identity}).mappings().first()
+        description = (
+            db.execute(
+                text("SELECT * FROM film_descriptions WHERE tmdb_id=:id"),
+                {"id": identity},
+            )
+            .mappings()
+            .first()
+        )
     values = []
     for source in ("tmdb", "letterboxd", "filmweb"):
         row: dict[str, Any] = rows.get(source, {})
@@ -78,14 +84,19 @@ def ratings_view(engine: Engine, identity: int, now: int) -> RatingsView | None:
                 stale=bool(checked and now - checked > 36 * 3600_000),
                 update_state=row.get("outcome", "pending_identity_registration"),
                 description=DescriptionView(
-                    text=description["text"], source_url=description["source_url"],
-                    author=description["author"], checked_at=utc_datetime(description["checked_at_ms"])
-                ) if source == "filmweb" and description and description["text"] else None,
+                    text=description["text"],
+                    source_url=description["source_url"],
+                    author=description["author"],
+                    checked_at=utc_datetime(description["checked_at_ms"]),
+                )
+                if source == "filmweb" and description and description["text"]
+                else None,
                 source_url=row.get("source_url")
                 or (
                     f"https://www.themoviedb.org/movie/{identity}"
                     if source == "tmdb"
-                    else f"https://letterboxd.com/tmdb/{identity}/" if source == "letterboxd"
+                    else f"https://letterboxd.com/tmdb/{identity}/"
+                    if source == "letterboxd"
                     else "https://www.filmweb.pl/"
                 ),
                 histogram=HistogramView(kind="not_exposed")
@@ -93,9 +104,13 @@ def ratings_view(engine: Engine, identity: int, now: int) -> RatingsView | None:
                 else HistogramView(
                     kind="external_embed",
                     url=f"https://embed.letterboxd.com/tmdb/{identity}/embed-histogram/",
-                ) if source == "letterboxd" else HistogramView(
+                )
+                if source == "letterboxd"
+                else HistogramView(
                     kind="buckets" if row.get("histogram_json") else "not_available",
-                    buckets=json.loads(row["histogram_json"]) if row.get("histogram_json") else None,
+                    buckets=json.loads(row["histogram_json"])
+                    if row.get("histogram_json")
+                    else None,
                     first_rating=1 if row.get("histogram_json") else None,
                     rating_step=1 if row.get("histogram_json") else None,
                 ),

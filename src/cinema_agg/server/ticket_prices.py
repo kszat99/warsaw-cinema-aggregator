@@ -48,8 +48,10 @@ def reconcile_refreshes(engine: Engine, now: int) -> int:
             dict(r)
             for r in db.execute(
                 text(
-                    "SELECT id,provider,starts_at_ms,checked_at_ms,next_attempt_ms FROM ticket_prices "
-                    "WHERE active=1 AND outcome='success' AND checked_at_ms IS NOT NULL AND starts_at_ms>:now "
+                    "SELECT id,provider,starts_at_ms,checked_at_ms,next_attempt_ms "
+                    "FROM ticket_prices "
+                    "WHERE active=1 AND outcome='success' AND checked_at_ms IS NOT "
+                    "NULL AND starts_at_ms>:now "
                     "AND (last_attempt_ms IS NULL OR last_attempt_ms<=checked_at_ms)"
                 ),
                 {"now": now},
@@ -72,7 +74,8 @@ def reconcile_refreshes(engine: Engine, now: int) -> int:
         with engine.begin() as db:
             db.execute(
                 text(
-                    "UPDATE ticket_prices SET next_attempt_ms=:due WHERE id=:id AND outcome='success' "
+                    "UPDATE ticket_prices SET next_attempt_ms=:due WHERE id=:id AND "
+                    "outcome='success' "
                     "AND checked_at_ms=:checked AND next_attempt_ms=:previous "
                     "AND (last_attempt_ms IS NULL OR last_attempt_ms<=checked_at_ms)"
                 ),
@@ -107,7 +110,9 @@ def plan(engine: Engine, now: int) -> int:
             dict(r)
             for r in db.execute(
                 text(
-                    "SELECT cinema_id,booking_url,starts_at_ms,title_raw FROM screenings WHERE snapshot_id=:id AND starts_at_ms>:now AND starts_at_ms<:end AND booking_url IS NOT NULL"
+                    "SELECT cinema_id,booking_url,starts_at_ms,title_raw FROM "
+                    "screenings WHERE snapshot_id=:id AND starts_at_ms>:now AND "
+                    "starts_at_ms<:end AND booking_url IS NOT NULL"
                 ),
                 {"id": snapshot, "now": now, "end": now + 14 * DAY},
             ).mappings()
@@ -135,7 +140,10 @@ def plan(engine: Engine, now: int) -> int:
         if pending:
             db.execute(
                 text(
-                    "INSERT INTO ticket_prices(id,cinema_id,booking_url,starts_at_ms,title,provider) VALUES(:id,:cinema,:url,:start,:title,:provider) ON CONFLICT(id) DO UPDATE SET active=1,title=excluded.title"
+                    "INSERT INTO "
+                    "ticket_prices(id,cinema_id,booking_url,starts_at_ms,title,"
+                    "provider) VALUES(:id,:cinema,:url,:start,:title,:provider) ON "
+                    "CONFLICT(id) DO UPDATE SET active=1,title=excluded.title"
                 ),
                 pending,
             )
@@ -146,7 +154,8 @@ def plan(engine: Engine, now: int) -> int:
         for provider in set(PROVIDERS.values()):
             db.execute(
                 text(
-                    "INSERT INTO ticket_price_providers(provider) VALUES(:p) ON CONFLICT DO NOTHING"
+                    "INSERT INTO ticket_price_providers(provider) VALUES(:p) ON "
+                    "CONFLICT DO NOTHING"
                 ),
                 {"p": provider},
             )
@@ -163,14 +172,20 @@ def claim(engine: Engine, now: int) -> list[dict[str, Any]]:
     with engine.begin() as db:
         for provider in db.execute(
             text(
-                "SELECT provider FROM ticket_price_providers WHERE cooldown_until_ms<=:now AND last_request_ms<=:last ORDER BY last_request_ms,provider"
+                "SELECT provider FROM ticket_price_providers WHERE "
+                "cooldown_until_ms<=:now AND last_request_ms<=:last ORDER BY "
+                "last_request_ms,provider"
             ),
             {"now": now, "last": now - MINUTE},
         ).scalars():
             row = (
                 db.execute(
                     text(
-                        "SELECT * FROM ticket_prices WHERE active=1 AND provider=:p AND starts_at_ms>:now AND next_attempt_ms<=:now ORDER BY CASE WHEN starts_at_ms<:soon THEN 0 ELSE 1 END,starts_at_ms,CASE WHEN checked_at_ms IS NULL THEN 0 ELSE 1 END,next_attempt_ms LIMIT 1"
+                        "SELECT * FROM ticket_prices WHERE active=1 AND provider=:p "
+                        "AND starts_at_ms>:now AND next_attempt_ms<=:now ORDER BY CASE "
+                        "WHEN starts_at_ms<:soon THEN 0 ELSE 1 END,starts_at_ms,CASE "
+                        "WHEN checked_at_ms IS NULL THEN 0 ELSE 1 END,next_attempt_ms "
+                        "LIMIT 1"
                     ),
                     {"p": provider, "now": now, "soon": now + 2 * DAY},
                 )
@@ -180,13 +195,15 @@ def claim(engine: Engine, now: int) -> list[dict[str, Any]]:
             if row:
                 db.execute(
                     text(
-                        "UPDATE ticket_price_providers SET last_request_ms=:now WHERE provider=:p"
+                        "UPDATE ticket_price_providers SET last_request_ms=:now WHERE "
+                        "provider=:p"
                     ),
                     {"now": now, "p": provider},
                 )
                 db.execute(
                     text(
-                        "UPDATE ticket_prices SET last_attempt_ms=:now,next_attempt_ms=:lease WHERE id=:id"
+                        "UPDATE ticket_prices SET "
+                        "last_attempt_ms=:now,next_attempt_ms=:lease WHERE id=:id"
                     ),
                     {"now": now, "lease": now + 5 * MINUTE, "id": row["id"]},
                 )
@@ -253,7 +270,11 @@ def finish(
     with engine.begin() as db:
         db.execute(
             text(
-                "UPDATE ticket_prices SET outcome=:outcome,reason=:reason,failures=:fail,next_attempt_ms=:next,checked_at_ms=CASE WHEN :ok THEN :now ELSE checked_at_ms END,offers_json=CASE WHEN :ok THEN :offers ELSE offers_json END WHERE id=:id"
+                "UPDATE ticket_prices SET "
+                "outcome=:outcome,reason=:reason,failures=:fail,next_attempt_ms=:next,"
+                "checked_at_ms=CASE WHEN :ok THEN :now ELSE checked_at_ms END,"
+                "offers_json=CASE WHEN :ok THEN :offers ELSE offers_json END WHERE "
+                "id=:id"
             ),
             dict(
                 outcome=outcome,
@@ -272,8 +293,10 @@ def finish(
         counts = (
             db.execute(
                 text(
-                    "SELECT sum(outcome IN ('timeout','network_error','upstream_error')) AS bad,"
-                    "sum(outcome='success') AS good FROM ticket_prices WHERE provider=:p "
+                    "SELECT sum(outcome IN "
+                    "('timeout','network_error','upstream_error')) AS bad,"
+                    "sum(outcome='success') AS good FROM ticket_prices WHERE "
+                    "provider=:p "
                     "AND active=1 AND last_attempt_ms>=:since"
                 ),
                 {"p": job["provider"], "since": now - 15 * MINUTE},
@@ -295,7 +318,9 @@ def finish(
             pause = now + min(6 * 60 * MINUTE, 15 * MINUTE * 2 ** min(failures - 3, 5))
         db.execute(
             text(
-                "UPDATE ticket_price_providers SET failures=:fail,cooldown_until_ms=max(cooldown_until_ms,:until) WHERE provider=:p"
+                "UPDATE ticket_price_providers SET "
+                "failures=:fail,cooldown_until_ms=max(cooldown_until_ms,:until) WHERE "
+                "provider=:p"
             ),
             {"fail": failures, "until": pause, "p": job["provider"]},
         )
@@ -422,7 +447,10 @@ def health(path: Path, now: int) -> dict[str, Any]:
                 dict(r)
                 for r in db.execute(
                     text(
-                        "SELECT cinema_id,count(*) AS scheduled,sum(checked_at_ms IS NOT NULL) AS collected,sum(outcome='invalid_data') AS invalid FROM ticket_prices WHERE active=1 AND starts_at_ms>:now GROUP BY cinema_id"
+                        "SELECT cinema_id,count(*) AS scheduled,sum(checked_at_ms IS "
+                        "NOT NULL) AS collected,sum(outcome='invalid_data') AS invalid "
+                        "FROM ticket_prices WHERE active=1 AND starts_at_ms>:now GROUP "
+                        "BY cinema_id"
                     ),
                     {"now": now},
                 ).mappings()
@@ -431,7 +459,8 @@ def health(path: Path, now: int) -> dict[str, Any]:
                 dict(r)
                 for r in db.execute(
                     text(
-                        "SELECT * FROM ticket_prices WHERE active=1 AND starts_at_ms>:now AND starts_at_ms<:end"
+                        "SELECT * FROM ticket_prices WHERE active=1 AND "
+                        "starts_at_ms>:now AND starts_at_ms<:end"
                     ),
                     {"now": now, "end": now + DAY},
                 ).mappings()
@@ -471,8 +500,12 @@ def health(path: Path, now: int) -> dict[str, Any]:
                     dict(r)
                     for r in db.execute(
                         text(
-                            "SELECT cinema_id,provider,title,booking_url,outcome,reason FROM ticket_prices WHERE active=1 "
-                            "AND starts_at_ms>:now AND outcome NOT IN ('success','unavailable','pending') ORDER BY last_attempt_ms DESC LIMIT 50"
+                            "SELECT "
+                            "cinema_id,provider,title,booking_url,outcome,reason FROM "
+                            "ticket_prices WHERE active=1 "
+                            "AND starts_at_ms>:now AND outcome NOT IN "
+                            "('success','unavailable','pending') ORDER BY "
+                            "last_attempt_ms DESC LIMIT 50"
                         ),
                         {"now": now},
                     ).mappings()

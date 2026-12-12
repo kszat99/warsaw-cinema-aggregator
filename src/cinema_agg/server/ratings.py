@@ -88,7 +88,8 @@ def plan(engine: Engine, now: int) -> int:
                         "active_until_ms,next_attempt_ms) "
                         "VALUES(:id,:source,:now,:until,:now) "
                         "ON CONFLICT(tmdb_id,source) "
-                        "DO UPDATE SET active_until_ms=max(film_ratings.active_until_ms,"
+                        "DO UPDATE SET "
+                        "active_until_ms=max(film_ratings.active_until_ms,"
                         "excluded.active_until_ms)"
                     ),
                     {
@@ -127,9 +128,11 @@ def claim(engine: Engine, source: str, now: int) -> dict[str, Any] | None:
                     "SELECT * FROM film_ratings WHERE source=:s "
                     "AND active_until_ms>=:now "
                     "AND next_attempt_ms<=:now AND (checked_at_ms IS NULL OR :night=1 "
-                    "OR checked_at_ms<:stale OR (:s='filmweb' AND description_checked_at_ms IS NULL)) "
+                    "OR checked_at_ms<:stale OR (:s='filmweb' AND "
+                    "description_checked_at_ms IS NULL)) "
                     "ORDER BY CASE WHEN checked_at_ms<:stale THEN 0 "
-                    "WHEN outcome='resolved' OR (:s='filmweb' AND source_url IS NOT NULL AND description_checked_at_ms IS NULL) THEN 1 "
+                    "WHEN outcome='resolved' OR (:s='filmweb' AND source_url IS NOT "
+                    "NULL AND description_checked_at_ms IS NULL) THEN 1 "
                     "WHEN checked_at_ms IS NULL THEN 2 ELSE 3 END,"
                     "next_attempt_ms,first_seen_ms,tmdb_id LIMIT 1"
                 ),
@@ -219,7 +222,8 @@ def finish(
             description = result["filmweb_description"]
             db.execute(
                 text(
-                    "INSERT INTO film_descriptions VALUES (:id,:fw,:text,'pl',:url,:author,:now) "
+                    "INSERT INTO film_descriptions VALUES "
+                    "(:id,:fw,:text,'pl',:url,:author,:now) "
                     "ON CONFLICT(tmdb_id) DO UPDATE SET filmweb_id=excluded.filmweb_id,"
                     "text=excluded.text,source_url=excluded.source_url,author=excluded.author,"
                     "checked_at_ms=excluded.checked_at_ms"
@@ -235,7 +239,8 @@ def finish(
             )
             db.execute(
                 text(
-                    "UPDATE film_ratings SET description_checked_at_ms=:now WHERE tmdb_id=:id AND source='filmweb'"
+                    "UPDATE film_ratings SET description_checked_at_ms=:now WHERE "
+                    "tmdb_id=:id AND source='filmweb'"
                 ),
                 {"now": now, "id": job["tmdb_id"]},
             )
@@ -272,7 +277,8 @@ def finish(
         if "filmweb_state" in result:
             db.execute(
                 text(
-                    "INSERT INTO filmweb_matches VALUES (:id,:state) ON CONFLICT(tmdb_id) "
+                    "INSERT INTO filmweb_matches VALUES (:id,:state) ON "
+                    "CONFLICT(tmdb_id) "
                     "DO UPDATE SET state_json=excluded.state_json"
                 ),
                 {
@@ -426,9 +432,12 @@ def health(path: Path, now: int) -> dict[str, Any]:
                         "sum(checked_at_ms IS NOT NULL) AS collected,"
                         "coalesce(sum((checked_at_ms<:stale OR "
                         "(checked_at_ms IS NULL AND first_seen_ms<:stale)) "
-                        "AND outcome NOT IN ('not_found','not_published','identity_unverified')),0) AS stale,"
+                        "AND outcome NOT IN "
+                        "('not_found','not_published','identity_unverified')),0) AS "
+                        "stale,"
                         "sum(outcome='identity_unverified') AS unmatched,"
-                        "sum(source='filmweb' AND description_checked_at_ms IS NOT NULL) AS descriptions_checked,"
+                        "sum(source='filmweb' AND description_checked_at_ms IS NOT "
+                        "NULL) AS descriptions_checked,"
                         "sum(outcome='configuration_error') AS configuration_errors "
                         "FROM film_ratings WHERE active_until_ms>=:now GROUP BY source"
                     ),
@@ -445,9 +454,12 @@ def health(path: Path, now: int) -> dict[str, Any]:
                 dict(r)
                 for r in db.execute(
                     text(
-                        "SELECT source,tmdb_id,source_url,outcome,next_attempt_ms FROM film_ratings "
-                        "WHERE active_until_ms>=:now AND coalesce(checked_at_ms,first_seen_ms)<:stale "
-                        "AND outcome NOT IN ('not_found','not_published','identity_unverified') "
+                        "SELECT source,tmdb_id,source_url,outcome,next_attempt_ms FROM "
+                        "film_ratings "
+                        "WHERE active_until_ms>=:now AND "
+                        "coalesce(checked_at_ms,first_seen_ms)<:stale "
+                        "AND outcome NOT IN "
+                        "('not_found','not_published','identity_unverified') "
                         "ORDER BY coalesce(checked_at_ms,first_seen_ms) LIMIT 5"
                     ),
                     {"now": now, "stale": now - 2 * DAY},

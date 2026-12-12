@@ -221,11 +221,17 @@ def probe(client: httpx.Client, event: str, starts_at_ms: int) -> dict[str, Any]
         if code == 404 and phase == "screening":
             try:
                 problem = exc.response.json()["error"]
-                if problem.get("code") == 420 and problem.get("message") == "Nie znaleziono seansu":
+                if (
+                    problem.get("code") == 420
+                    and problem.get("message") == "Nie znaleziono seansu"
+                ):
                     result.update(
                         outcome="screening_missing",
                         diagnostics={
-                            "reason": "Helios explicitly reports screening not found; schedule verification required",
+                            "reason": (
+                                "Helios explicitly reports screening not found; "
+                                "schedule verification required"
+                            ),
                             "provider_response_code": 420,
                         },
                     )

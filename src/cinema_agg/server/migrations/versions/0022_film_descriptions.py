@@ -16,7 +16,10 @@ def upgrade() -> None:
         "source_url TEXT NOT NULL,author TEXT,checked_at_ms BIGINT NOT NULL)"
     )
     # Backfill shares the ordinary Filmweb queue/budget; other providers stay intact.
-    op.execute("UPDATE film_ratings SET next_attempt_ms=0 WHERE source='filmweb' AND source_url IS NOT NULL")
+    op.execute(
+        "UPDATE film_ratings SET next_attempt_ms=0 WHERE source='filmweb' AND "
+        "source_url IS NOT NULL"
+    )
 
 
 def downgrade() -> None:

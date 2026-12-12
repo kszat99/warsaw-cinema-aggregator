@@ -22,7 +22,8 @@ def upgrade() -> None:
     op.execute("DROP TABLE film_ratings")
     op.execute("ALTER TABLE film_ratings_new RENAME TO film_ratings")
     op.execute(
-        "CREATE TABLE filmweb_matches (tmdb_id INTEGER PRIMARY KEY,state_json TEXT NOT NULL)"
+        "CREATE TABLE filmweb_matches (tmdb_id INTEGER PRIMARY KEY,state_json TEXT NOT "
+        "NULL)"
     )
     op.execute("INSERT INTO rating_provider_state(source) VALUES('filmweb')")
     op.execute("UPDATE rating_worker_state SET plan_revision=NULL WHERE id=1")

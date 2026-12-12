@@ -168,7 +168,8 @@ def service_message(issue: str, data: dict[str, Any], *, resolved: bool = False)
     elif issue == "discovery_attention":
         discovery = data.get("discovery", {})
         lines.append(
-            "Last-good lists remain available; screening and seat collection are separate."
+            "Last-good lists remain available; screening and seat collection are "
+            "separate."
         )
         problems = discovery.get("problem_lists", [])
         lines.append(
@@ -263,24 +264,31 @@ def service_message(issue: str, data: dict[str, Any], *, resolved: bool = False)
         storage = data.get("storage", {})
         lines.extend(
             [
-                f"Local copies: {storage.get('backup_bytes', 0) / 1024**3:.2f} GiB; advisory: {storage.get('backup_budget_bytes', 6 * 1024**3) / 1024**3:.0f} GiB.",
+                f"Local copies: {storage.get('backup_bytes', 0) / 1024**3:.2f} GiB; "
+                "advisory: "
+                f"{storage.get('backup_budget_bytes', 6 * 1024**3) / 1024**3:.0f} GiB.",
                 f"Disk free: {storage.get('disk_free_bytes', 0) / 1024**3:.1f} GiB.",
                 "This is retained-copy size, not evidence that a backup failed.",
-                "Action: review retention and compression; do not delete the live database.",
+                "Action: review retention and compression; do not delete the live "
+                "database.",
             ]
         )
     elif issue == "ratings_enrichment_attention":
         ratings = data.get("ratings_enrichment", {})
         lines.append(
-            "Optional ratings affected; schedule and seat collection are separate. Last valid ratings are preserved."
+            "Optional ratings affected; schedule and seat collection are separate. "
+            "Last valid ratings are preserved."
         )
         for source in ratings.get("sources", []):
             lines.append(
-                f"{source['source']}: {source['collected']}/{source['active']} collected; {source['stale']} older than 48 hours; configuration errors {source['configuration_errors']}."
+                f"{source['source']}: {source['collected']}/{source['active']} "
+                f"collected; {source['stale']} older than 48 hours; configuration "
+                f"errors {source['configuration_errors']}."
             )
         for row in ratings.get("stale_records", [])[:3]:
             lines.append(
-                f"{row['source']} TMDB#{row['tmdb_id']}: latest outcome {safe_label(row['outcome'])}; next eligible retry "
+                f"{row['source']} TMDB#{row['tmdb_id']}: latest outcome "
+                f"{safe_label(row['outcome'])}; next eligible retry "
                 + local_time(row["next_attempt_ms"])
             )
             if row.get("source_url"):
@@ -295,21 +303,27 @@ def service_message(issue: str, data: dict[str, Any], *, resolved: bool = False)
                     + local_time(provider["cooldown_until_ms"])
                 )
         lines.append(
-            "Action: inspect cinema-film-ratings.service if overdue entries persist; retries remain paced."
+            "Action: inspect cinema-film-ratings.service if overdue entries persist; "
+            "retries remain paced."
         )
     elif issue == "ticket_prices_attention":
         prices = data.get("ticket_prices", {})
         lines.append(
-            "Only optional price collection is affected; schedules and seats are separate."
+            "Only optional price collection is affected; schedules and seats are "
+            "separate."
         )
         coverage = prices.get("next24h")
         if coverage:
             lines.append(
-                f"Next 24h: {coverage['displayable']}/{coverage['scheduled']} displayable prices; {coverage['stale']} expired quotes ({coverage['stale_over_30m']} expired over 30 minutes)."
+                f"Next 24h: {coverage['displayable']}/{coverage['scheduled']} "
+                f"displayable prices; {coverage['stale']} expired quotes ("
+                f"{coverage['stale_over_30m']} expired over 30 minutes)."
             )
         if prices.get("freshness_attention"):
             lines.append(
-                "Cause: previously verified prices expired before a successful refresh. Paced retries are required; a running worker alone does not establish price freshness."
+                "Cause: previously verified prices expired before a successful "
+                "refresh. Paced retries are required; a running worker alone does not "
+                "establish price freshness."
             )
         for provider in prices.get("providers", [])[:3]:
             lines.append(
@@ -325,7 +339,8 @@ def service_message(issue: str, data: dict[str, Any], *, resolved: bool = False)
             )
             lines.append(safe_label(error.get("booking_url", "")))
         lines.append(
-            "Action: inspect cinema-ticket-prices.service and the affected booking pages."
+            "Action: inspect cinema-ticket-prices.service and the affected booking "
+            "pages."
         )
     elif issue == "offsite_backup_attention":
         backup = data.get("offsite_backup", {})

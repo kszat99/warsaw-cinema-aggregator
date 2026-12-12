@@ -12,7 +12,8 @@ def upgrade() -> None:
     op.execute(
         "CREATE TABLE film_link_corrections (id TEXT PRIMARY KEY,"
         "scope TEXT NOT NULL,reference_key TEXT NOT NULL,old_film_id TEXT NOT NULL,"
-        "old_payload_id TEXT NOT NULL,new_film_id TEXT NOT NULL,new_payload_id TEXT NOT NULL,"
+        "old_payload_id TEXT NOT NULL,new_film_id TEXT NOT NULL,new_payload_id TEXT "
+        "NOT NULL,"
         "corrected_at_ms BIGINT NOT NULL,evidence TEXT NOT NULL)"
     )
 

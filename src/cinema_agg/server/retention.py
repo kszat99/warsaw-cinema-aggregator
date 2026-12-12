@@ -24,7 +24,8 @@ def backlog(engine: Engine, now: int) -> dict[str, int | None]:
             text(
                 "SELECT count(*),min(i.generated_at_ms) FROM screenings s "
                 "JOIN imports i ON i.id=s.snapshot_id WHERE i.generated_at_ms<:cutoff "
-                "AND i.id!=(SELECT id FROM imports ORDER BY generated_at_ms DESC LIMIT 1)"
+                "AND i.id!=(SELECT id FROM imports ORDER BY generated_at_ms DESC LIMIT "
+                "1)"
             ),
             {"cutoff": now - KEEP_DAYS * DAY},
         ).one()

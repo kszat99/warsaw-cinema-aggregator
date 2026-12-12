@@ -53,7 +53,7 @@ def revision(engine: Engine, now: int) -> tuple[str | None, str]:
 def read_batches(
     engine: Engine, query: str, cursor: Any = "", **params: Any
 ) -> list[dict[str, Any]]:
-    """Release each read transaction after at most 500 rows, including under CPU limits."""
+    """Limit each read transaction to 500 rows even under CPU limits."""
     result: list[dict[str, Any]] = []
     while True:
         with engine.connect() as db:
@@ -82,13 +82,20 @@ def observation_rows(engine: Engine, start: int, end: int) -> list[dict[str, Any
                 dict(r)
                 for r in db.execute(
                     text(
-                        "SELECT o.rowid AS page_key,j.cinema_id,j.starts_at_ms,j.cinema_event,j.provider,j.offset_minutes,"
-                        "o.unavailable,o.attempted_at_ms,o.finished_at_ms FROM seat_observations o INDEXED BY ix_observation_attempt "
-                        "JOIN seat_jobs j ON o.job_id=j.id WHERE (o.attempted_at_ms,o.rowid)>(:cursor_time,:cursor_id) "
-                        "AND o.attempted_at_ms<:upper AND j.starts_at_ms>=:start AND j.starts_at_ms<:end "
-                        "AND j.purpose='scheduled' AND o.outcome='success' AND o.capacity>0 AND o.unavailable>=0 "
-                        "AND o.available+o.unavailable=o.capacity AND o.finished_at_ms IS NOT NULL "
-                        "AND o.attempted_at_ms>=j.due_at_ms AND o.attempted_at_ms<=j.deadline_ms "
+                        "SELECT o.rowid AS "
+                        "page_key,j.cinema_id,j.starts_at_ms,j.cinema_event,j.provider,j.offset_minutes,"
+                        "o.unavailable,o.attempted_at_ms,o.finished_at_ms FROM "
+                        "seat_observations o INDEXED BY ix_observation_attempt "
+                        "JOIN seat_jobs j ON o.job_id=j.id WHERE "
+                        "(o.attempted_at_ms,o.rowid)>(:cursor_time,:cursor_id) "
+                        "AND o.attempted_at_ms<:upper AND j.starts_at_ms>=:start AND "
+                        "j.starts_at_ms<:end "
+                        "AND j.purpose='scheduled' AND o.outcome='success' AND "
+                        "o.capacity>0 AND o.unavailable>=0 "
+                        "AND o.available+o.unavailable=o.capacity AND o.finished_at_ms "
+                        "IS NOT NULL "
+                        "AND o.attempted_at_ms>=j.due_at_ms AND "
+                        "o.attempted_at_ms<=j.deadline_ms "
                         "ORDER BY o.attempted_at_ms,o.rowid LIMIT 500"
                     ),
                     dict(
@@ -112,8 +119,10 @@ def evidence(
     """Copy compact records, then parse/deduplicate outside the read transaction."""
     history = read_batches(
         engine,
-        "SELECT h.id AS page_key,h.payload,h.first_seen_ms,h.last_seen_ms,l.film_id,l.payload_id,"
-        "l.last_seen_ms AS enriched_at_ms FROM screening_history h LEFT JOIN history_films l "
+        "SELECT h.id AS "
+        "page_key,h.payload,h.first_seen_ms,h.last_seen_ms,l.film_id,l.payload_id,"
+        "l.last_seen_ms AS enriched_at_ms FROM screening_history h LEFT JOIN "
+        "history_films l "
         "ON l.rowid=(SELECT rowid FROM history_films WHERE history_id=h.id "
         "ORDER BY last_seen_ms DESC,film_id,payload_id LIMIT 1) "
         "WHERE h.id>:cursor AND h.starts_at_ms>=:cutoff ORDER BY h.id LIMIT 500",
@@ -121,8 +130,10 @@ def evidence(
     )
     recent = read_batches(
         engine,
-        "SELECT s.rowid AS page_key,s.*,i.generated_at_ms AS seen,f.film_id,f.payload_id,f.enriched_at_ms "
-        "FROM screenings s JOIN imports i ON i.id=s.snapshot_id LEFT JOIN screening_films f "
+        "SELECT s.rowid AS page_key,s.*,i.generated_at_ms AS "
+        "seen,f.film_id,f.payload_id,f.enriched_at_ms "
+        "FROM screenings s JOIN imports i ON i.id=s.snapshot_id LEFT JOIN "
+        "screening_films f "
         "ON f.snapshot_id=s.snapshot_id AND f.ordinal=s.ordinal "
         "WHERE s.rowid>:cursor ORDER BY s.rowid LIMIT 500",
         0,
@@ -174,7 +185,9 @@ def evidence(
             "first_seen_ms": row["seen"],
             "last_seen_ms": row["seen"],
             "current": row["snapshot_id"] == snapshot,
-            "current_film_id": row["film_id"] if row["snapshot_id"] == snapshot else None,
+            "current_film_id": (
+                row["film_id"] if row["snapshot_id"] == snapshot else None
+            ),
         }
         if old:
             if (old["enriched_at_ms"] or 0) > (incoming["enriched_at_ms"] or 0):
@@ -256,7 +269,8 @@ def publish_list(
             text(
                 "UPDATE discovery_lists SET generated_at_ms=:now,last_attempt_ms=:now,"
                 "window_start_ms=:start,window_end_ms=:end,source_snapshot=:snapshot,"
-                "payload=:payload,revision=:revision,error_type=NULL,excluded_screenings=:excluded WHERE kind=:kind"
+                "payload=:payload,revision=:revision,error_type=NULL,"
+                "excluded_screenings=:excluded WHERE kind=:kind"
             ),
             dict(
                 now=now,
@@ -290,9 +304,14 @@ def _build_local(
     snapshot, token = revision(reader, now)
     with reader.connect() as db:
         previous = db.execute(
-            text("SELECT revision,error_type FROM discovery_lists WHERE kind IN ('popular','arrivals')")
+            text(
+                "SELECT revision,error_type FROM discovery_lists WHERE kind IN "
+                "('popular','arrivals')"
+            )
         ).all()
-    if len(previous) == 2 and all(row[0] == token and row[1] is None for row in previous):
+    if len(previous) == 2 and all(
+        row[0] == token and row[1] is None for row in previous
+    ):
         return {"status": "unchanged"}
     rows, metadata = evidence(reader, snapshot, now)
     confirmed = {
@@ -303,7 +322,9 @@ def _build_local(
     active = {
         r["current_film_id"]
         for r in rows
-        if r["current"] and r["starts_at_ms"] >= now and r["current_film_id"] in metadata
+        if r["current"]
+        and r["starts_at_ms"] >= now
+        and r["current_film_id"] in metadata
     }
     for row in rows:
         target = confirmed.get(confirmed_tmdb_id(row))
@@ -334,8 +355,11 @@ def _build_local(
         with engine.begin() as db:
             db.execute(
                 text(
-                    "INSERT INTO film_discovery VALUES(:film,:first,:last,:screening,'retained_screening_evidence') "
-                    "ON CONFLICT(film_id) DO UPDATE SET first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),"
+                    "INSERT INTO film_discovery "
+                    "VALUES(:film,:first,:last,:screening,"
+                    "'retained_screening_evidence') "
+                    "ON CONFLICT(film_id) DO UPDATE SET "
+                    "first_seen_ms=min(first_seen_ms,excluded.first_seen_ms),"
                     "last_seen_ms=max(last_seen_ms,excluded.last_seen_ms),"
                     "first_screening_ms=min(first_screening_ms,excluded.first_screening_ms)"
                 ),
@@ -451,7 +475,8 @@ def health(path: Path, now: int) -> dict[str, Any]:
                 dict(r)
                 for r in db.execute(
                     text(
-                        "SELECT kind,generated_at_ms,last_attempt_ms,error_type FROM discovery_lists"
+                        "SELECT kind,generated_at_ms,last_attempt_ms,error_type FROM "
+                        "discovery_lists"
                     )
                 ).mappings()
             ]
@@ -506,7 +531,9 @@ def main() -> None:
                 with engine.begin() as db:
                     db.execute(
                         text(
-                            "UPDATE discovery_lists SET last_attempt_ms=:now,error_type='build_failed' WHERE kind IN ('popular','arrivals')"
+                            "UPDATE discovery_lists SET "
+                            "last_attempt_ms=:now,error_type='build_failed' WHERE kind "
+                            "IN ('popular','arrivals')"
                         ),
                         {"now": now},
                     )

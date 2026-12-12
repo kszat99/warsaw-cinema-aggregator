@@ -1,4 +1,4 @@
-"""One read per worker claim; durable title/year/director verification before ratings."""
+"""Verify title, year and director before ratings with one read per claim."""
 
 import json
 import re
@@ -27,7 +27,11 @@ def normalized(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     value = unicodedata.normalize("NFKD", value.casefold().replace("ł", "l"))
-    return " ".join("".join(c if c.isalnum() else " " for c in value if not unicodedata.combining(c)).split())
+    return " ".join(
+        "".join(
+            c if c.isalnum() else " " for c in value if not unicodedata.combining(c)
+        ).split()
+    )
 
 
 def context(db: Connection, identity: int) -> dict[str, Any]:
@@ -40,9 +44,14 @@ def context(db: Connection, identity: int) -> dict[str, Any]:
     for raw in rows:
         payload = json.loads(raw)
         meta = payload.get("metadata", {})
-        choices.append(dict(title=payload.get("display_title"),
-                            original_title=meta.get("original_title"),
-                            year=meta.get("production_year"), director=meta.get("director")))
+        choices.append(
+            dict(
+                title=payload.get("display_title"),
+                original_title=meta.get("original_title"),
+                year=meta.get("production_year"),
+                director=meta.get("director"),
+            )
+        )
     return max(choices, key=lambda x: sum(bool(v) for v in x.values()), default={})
 
 
@@ -58,7 +67,11 @@ def film_id(url: str) -> int:
 
 
 def rating(data: Any, identity: int) -> dict[str, Any]:
-    if not isinstance(data, dict) or type(data.get("id")) is not int or data["id"] != identity:
+    if (
+        not isinstance(data, dict)
+        or type(data.get("id")) is not int
+        or data["id"] != identity
+    ):
         raise ValueError("Filmweb rating identity mismatch")
     score, votes = validated_score(data.get("rate"), data.get("count"), 10)
     buckets: list[int] = []
@@ -70,7 +83,10 @@ def rating(data: Any, identity: int) -> dict[str, Any]:
             raise RatingPayloadError("invalid_histogram_bucket", {"bucket": i})
         buckets.append(value)
     if sum(buckets) != votes:
-        raise RatingPayloadError("histogram_total_mismatch", {"votes": votes, "histogram_total": sum(buckets)})
+        raise RatingPayloadError(
+            "histogram_total_mismatch",
+            {"votes": votes, "histogram_total": sum(buckets)},
+        )
     return dict(outcome="success", score=score, votes=votes, reviews=None,
                 source_url=f"{ROOT}/film?Id={identity}", histogram=buckets)
 
@@ -87,17 +103,33 @@ def synopsis(data: dict[str, Any]) -> dict[str, Any]:
     if len(content) > 4000:
         raise ValueError("Filmweb short synopsis exceeds storage limit")
     author = plot.get("author")
-    return {"text": content or None, "author": author[:200] if isinstance(author, str) else None}
+    return {
+        "text": content or None,
+        "author": author[:200] if isinstance(author, str) else None,
+    }
 
 
-def read(client: httpx.Client, path: str, params: dict[str, str] | None = None) -> tuple[Any, dict[str, Any] | None]:
-    with client.stream("GET", ROOT + path, params=params,
-                       headers={"User-Agent": USER_AGENT}, follow_redirects=False) as response:
+def read(
+    client: httpx.Client, path: str, params: dict[str, str] | None = None
+) -> tuple[Any, dict[str, Any] | None]:
+    with client.stream(
+        "GET",
+        ROOT + path,
+        params=params,
+        headers={"User-Agent": USER_AGENT},
+        follow_redirects=False,
+    ) as response:
         code = response.status_code
         if code != 200:
-            return None, dict(outcome="blocked" if code in {403, 429} else
-                              "not_found" if code == 404 else "upstream_error",
-                              http_status=code, retry_after=response.headers.get("Retry-After"))
+            return None, dict(
+                outcome="blocked"
+                if code in {403, 429}
+                else "not_found"
+                if code == 404
+                else "upstream_error",
+                http_status=code,
+                retry_after=response.headers.get("Retry-After"),
+            )
         raw = bytearray()
         for chunk in response.iter_bytes():
             raw.extend(chunk)
@@ -113,7 +145,11 @@ def fetch(client: httpx.Client, job: dict[str, Any]) -> dict[str, Any]:
             data, failure = read(client, f"/api/v1/film/{identity}/preview")
             if failure:
                 return failure
-            if not isinstance(data, dict) or type(data.get("id")) is not int or data["id"] != identity:
+            if (
+                not isinstance(data, dict)
+                or type(data.get("id")) is not int
+                or data["id"] != identity
+            ):
                 raise ValueError("Filmweb description identity mismatch")
             return dict(outcome="described", source_url=job["source_url"],
                         filmweb_description=synopsis(data))
@@ -127,35 +163,66 @@ def fetch(client: httpx.Client, job: dict[str, Any]) -> dict[str, Any]:
                         diagnostics=error.details)
     expected = job["filmweb_expected"]
     year = expected.get("year")
-    directors = {normalized(n) for n in re.split(r"[,;/|]", expected.get("director") or "") if normalized(n)}
+    directors = {
+        normalized(n)
+        for n in re.split(r"[,;/|]", expected.get("director") or "")
+        if normalized(n)
+    }
     aliases = {normalized(expected.get(k)) for k in ("title", "original_title")} - {""}
     has_year = type(year) is int and 1880 <= year <= 2200
     original = normalized(expected.get("original_title"))
     if not directors or not aliases or (not has_year and not original):
-        return dict(outcome="identity_unverified", filmweb_state={
-            "expected": expected, "stage": "unmatched", "reason": "missing_identity_metadata"})
+        return dict(
+            outcome="identity_unverified",
+            filmweb_state={
+                "expected": expected,
+                "stage": "unmatched",
+                "reason": "missing_identity_metadata",
+            },
+        )
     state = job.get("filmweb_state") or {}
     # Metadata changes invalidate an unfinished search, never a verified mapping.
     if state.get("expected") != expected:
         state = {"expected": expected, "stage": "search"}
     if state["stage"] == "search":
-        query = expected["title"] if state.get("alternate_query") else expected.get("original_title") or expected["title"]
+        query = (
+            expected["title"]
+            if state.get("alternate_query")
+            else expected.get("original_title") or expected["title"]
+        )
         data, failure = read(client, "/api/v1/live/search", {"query": query})
         if failure:
             return failure
         hits = data["searchHits"]
         if not isinstance(hits, list):
             raise ValueError("Invalid Filmweb search response")
-        ids = list(dict.fromkeys(h["id"] for h in hits if h.get("type") == "film"
-                                and normalized(h.get("matchedTitle")) in aliases
-                                and type(h.get("id")) is int and h["id"] > 0))
+        ids = list(
+            dict.fromkeys(
+                h["id"]
+                for h in hits
+                if h.get("type") == "film"
+                and normalized(h.get("matchedTitle")) in aliases
+                and type(h.get("id")) is int
+                and h["id"] > 0
+            )
+        )
         # Never choose the first of an unbounded or ambiguous candidate set.
-        if not ids and not state.get("alternate_query") and normalized(expected.get("title")) != normalized(query):
+        if (
+            not ids
+            and not state.get("alternate_query")
+            and normalized(expected.get("title")) != normalized(query)
+        ):
             state["alternate_query"] = True
             return dict(outcome="resolved", source_url=None, filmweb_state=state)
         if not ids or len(ids) > 4:
-            return dict(outcome="identity_unverified", filmweb_state={
-                **state, "stage": "unmatched", "reason": "no_unique_candidate_set"})
+            return dict(
+                outcome="identity_unverified",
+                filmweb_state={
+                    **state,
+                    "stage": "unmatched",
+                    "reason": "no_unique_candidate_set",
+                },
+            )
         state.update(stage="preview", candidates=ids, cursor=0, verified=[])
     elif state["stage"] == "preview":
         identity = state["candidates"][state["cursor"]]
@@ -164,23 +231,49 @@ def fetch(client: httpx.Client, job: dict[str, Any]) -> dict[str, Any]:
             return failure
         if not isinstance(data, dict) or data.get("id") != identity:
             raise ValueError("Filmweb preview identity mismatch")
-        titles = {normalized(data.get(k, {}).get("title")) for k in ("title", "originalTitle")}
-        actual_directors = {normalized(d.get("name")) for d in data.get("directors", [])}
-        title_verified = bool(titles & aliases) if has_year else original == normalized(data.get("originalTitle", {}).get("title"))
-        if (not has_year or data.get("year") == year) and title_verified and directors & actual_directors:
+        titles = {
+            normalized(data.get(k, {}).get("title")) for k in ("title", "originalTitle")
+        }
+        actual_directors = {
+            normalized(d.get("name")) for d in data.get("directors", [])
+        }
+        title_verified = (
+            bool(titles & aliases)
+            if has_year
+            else original == normalized(data.get("originalTitle", {}).get("title"))
+        )
+        if (
+            (not has_year or data.get("year") == year)
+            and title_verified
+            and directors & actual_directors
+        ):
             state["verified"].append(identity)
             state.setdefault("descriptions", {})[str(identity)] = synopsis(data)
-        state.setdefault("checked_candidates", []).append({
-            "id": identity, "year": data.get("year"),
-            "title": data.get("title"), "original_title": data.get("originalTitle"),
-            "directors": data.get("directors"), "matched": identity in state["verified"]})
+        state.setdefault("checked_candidates", []).append(
+            {
+                "id": identity,
+                "year": data.get("year"),
+                "title": data.get("title"),
+                "original_title": data.get("originalTitle"),
+                "directors": data.get("directors"),
+                "matched": identity in state["verified"],
+            }
+        )
         state["cursor"] += 1
         if state["cursor"] == len(state["candidates"]):
             state["stage"] = "verified" if len(state["verified"]) == 1 else "unmatched"
             if state["stage"] == "verified":
-                state["verification_basis"] = "title_year_director" if has_year else "original_title_director_unique_candidate"
+                state["verification_basis"] = (
+                    "title_year_director"
+                    if has_year
+                    else "original_title_director_unique_candidate"
+                )
                 chosen = state['verified'][0]
-                result = dict(outcome="resolved", source_url=f"{ROOT}/film?Id={chosen}", filmweb_state=state)
+                result = dict(
+                    outcome="resolved",
+                    source_url=f"{ROOT}/film?Id={chosen}",
+                    filmweb_state=state,
+                )
                 if str(chosen) in state.get("descriptions", {}):
                     result["filmweb_description"] = state["descriptions"][str(chosen)]
                 return result

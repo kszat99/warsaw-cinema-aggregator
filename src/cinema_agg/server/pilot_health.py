@@ -19,10 +19,10 @@ from .film_enrichment import metadata_health
 from .heartbeat import evaluator_health, latest_heartbeat
 from .horizon import horizon_health
 from .issue_summary import current_issue_summary
-from .offsite import MAX_DATABASE, WARN_DATABASE, health as offsite_health
-from .refresh_health import listing_uncertainty_only
+from .offsite import MAX_DATABASE, WARN_DATABASE
+from .offsite import health as offsite_health
 from .ratings import health as ratings_health
-from .ticket_prices import health as prices_health
+from .refresh_health import listing_uncertainty_only
 from .schedule_sources import (
     CONFIRMED_CLOSED,
     SCHEDULE_CINEMAS,
@@ -32,6 +32,7 @@ from .schedule_sources import (
 from .seat_incidents import classify_saved_availability, incidents
 from .seat_providers import NAMES, cinema_name
 from .settings import Settings
+from .ticket_prices import health as prices_health
 
 MINUTE = 60_000
 
@@ -122,7 +123,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     db.execute(
                         text(
                             "SELECT * FROM fetch_runs WHERE status!='running' "
-                            "AND planned_scopes>=:full ORDER BY started_at_ms DESC LIMIT 1"
+                            "AND planned_scopes>=:full ORDER BY started_at_ms DESC "
+                            "LIMIT 1"
                         ),
                         {"full": 2 * len(SCHEDULE_CINEMAS)},
                     )
@@ -146,9 +148,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     "AND (status='complete' "
                     "OR (status='partial' AND r.planned_scopes=(SELECT count(*) FROM "
                     "fetch_results f WHERE f.run_id=r.id) AND EXISTS (SELECT 1 FROM "
-                    "fetch_results f WHERE f.run_id=r.id AND f.outcome IN ('accepted','confirmed_closed')) "
+                    "fetch_results f WHERE f.run_id=r.id AND f.outcome IN "
+                    "('accepted','confirmed_closed')) "
                     "AND NOT EXISTS (SELECT 1 FROM fetch_results f WHERE f.run_id=r.id "
-                    "AND NOT (f.outcome IN ('accepted','confirmed_closed','day_elapsed_retained') OR "
+                    "AND NOT (f.outcome IN "
+                    "('accepted','confirmed_closed','day_elapsed_retained') OR "
                     "(f.outcome='empty_unconfirmed' AND f.previous_count=0)))))"
                 ),
                 {"full": 2 * len(SCHEDULE_CINEMAS)},
@@ -185,7 +189,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                                 "FROM fetch_results f "
                                 "JOIN fetch_runs r ON r.id=f.run_id "
                                 "WHERE f.cinema_id=:cinema AND f.target_date=:day "
-                                "AND f.outcome IN ('accepted','confirmed_closed') AND r.status='complete' "
+                                "AND f.outcome IN ('accepted','confirmed_closed') AND "
+                                "r.status='complete' "
                                 "AND r.snapshot_id IS NOT NULL "
                                 "AND r.finished_at_ms>=:finished "
                                 "AND f.observed_at_ms>=:finished "
@@ -211,9 +216,11 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                     elif scope["outcome"] == "empty_unconfirmed":
                         history = db.execute(
                             text(
-                                "SELECT count(*),min(observed_at_ms) FROM fetch_results "
+                                "SELECT count(*),min(observed_at_ms) FROM "
+                                "fetch_results "
                                 "WHERE cinema_id=:cinema AND target_date=:day "
-                                "AND outcome='empty_unconfirmed' AND observed_at_ms>=:since"
+                                "AND outcome='empty_unconfirmed' AND "
+                                "observed_at_ms>=:since"
                             ),
                             {
                                 "cinema": scope["cinema_id"],
@@ -887,13 +894,35 @@ def job_lines(job: dict[str, Any], *, attempt: bool = False) -> list[str]:
 
 
 ISSUE_HELP = {
-    "ticket_prices_attention": "Optional ticket-price collector is stale or a price provider is paused. Schedule and seat collection are separate. Check cinema-ticket-prices.service.",
-    "ratings_enrichment_attention": "Optional film ratings need attention: worker stale, provider cooldown/configuration, or active film data older than 48 hours. Screening and seat collection are separate. Check cinema-film-ratings service.",
-    "discovery_attention": "Discovery lists need attention: worker stale or a list update failed/stale. Last-good lists are retained. Check cinema-discovery service; seat collection is separate.",
-    "schedule_listing_uncertainty": "Schedule collection is running, but previously listed screenings are absent from a fresh response. Retained data is unconfirmed; this is not a stopped collector or proof of cancellation.",
-    "snapshot_retention_attention": "Snapshot cleanup failed, has not run in 3 hours, or eligible bodies have waited over 6 hours. Seat history is preserved. Check: sudo journalctl -u cinema-snapshot-retention -n 30 --no-pager",
-    "database_size_warning": f"Database reached the {WARN_DATABASE // 1024**2}MiB early-warning threshold. "
-    f"Offsite snapshots remain allowed up to {MAX_DATABASE // 1024**2}MiB; review growth before reaching "
+    "ticket_prices_attention": (
+        "Optional ticket-price collector is stale or a price provider is paused. "
+        "Schedule and seat collection are separate. Check "
+        "cinema-ticket-prices.service."
+    ),
+    "ratings_enrichment_attention": (
+        "Optional film ratings need attention: worker stale, provider "
+        "cooldown/configuration, or active film data older than 48 hours. Screening "
+        "and seat collection are separate. Check cinema-film-ratings service."
+    ),
+    "discovery_attention": (
+        "Discovery lists need attention: worker stale or a list update failed/stale. "
+        "Last-good lists are retained. Check cinema-discovery service; seat collection "
+        "is separate."
+    ),
+    "schedule_listing_uncertainty": (
+        "Schedule collection is running, but previously listed screenings are absent "
+        "from a fresh response. Retained data is unconfirmed; this is not a stopped "
+        "collector or proof of cancellation."
+    ),
+    "snapshot_retention_attention": (
+        "Snapshot cleanup failed, has not run in 3 hours, or eligible bodies have "
+        "waited over 6 hours. Seat history is preserved. Check: sudo journalctl -u "
+        "cinema-snapshot-retention -n 30 --no-pager"
+    ),
+    "database_size_warning": f"Database reached the {WARN_DATABASE // 1024**2}MiB "
+    "early-warning threshold. "
+    f"Offsite snapshots remain allowed up to {MAX_DATABASE // 1024**2}MiB; review "
+    "growth before reaching "
     "that limit. This is not a disk-full warning.",
     "film_enrichment_attention": "Movie enrichment failed, stuck or stale. "
     "Seat collection is separate; inspect "
@@ -1054,7 +1083,8 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
             and not (s["outcome"] == "empty_unconfirmed" and s["previous_count"] == 0)
         ]
         lines.append(
-            f"Scopes needing attention: {len(affected)}; affected scopes are listed below."
+            f"Scopes needing attention: {len(affected)}; affected scopes are listed "
+            "below."
         )
     if repairs:
         lines.append(
@@ -1069,7 +1099,8 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
             )
     if uncertain_only:
         lines.append(
-            "Refresh is running and saving updates. Remaining issues are unconfirmed missing listings, not a stopped collector."
+            "Refresh is running and saving updates. Remaining issues are unconfirmed "
+            "missing listings, not a stopped collector."
         )
     if latest.get("error_type"):
         lines.append(
@@ -1081,7 +1112,8 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
     age_minutes = refresh.get("last_success_age_minutes")
     if age_minutes is not None:
         lines.append(
-            f"Whole-batch age: {age_minutes:.0f} minutes; warning threshold: 420 minutes."
+            f"Whole-batch age: {age_minutes:.0f} minutes; warning threshold: 420 "
+            "minutes."
         )
     for scope in scopes:
         if scope["outcome"] == "accepted":
@@ -1120,7 +1152,9 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
             )
             if scope.get("empty_responses_3days"):
                 lines.append(
-                    f"Empty responses in last 3 days: {scope['empty_responses_3days']}; first seen {local_time(scope.get('first_empty_at_ms'))}. Listing disappearance is not proof of cancellation."
+                    f"Empty responses in last 3 days: {scope['empty_responses_3days']};"
+                    f" first seen {local_time(scope.get('first_empty_at_ms'))}. "
+                    "Listing disappearance is not proof of cancellation."
                 )
         elif scope["outcome"] == "day_elapsed_retained":
             lines.append(
@@ -1179,10 +1213,14 @@ def render(data: dict[str, Any]) -> str:
     retention = data.get("snapshot_retention")
     if retention:
         lines.append(
-            f"Snapshot retention: {retention['status']} | last attempt {local_time(retention['finished_at_ms'])} | removed rows {retention['removed_rows']}"
+            f"Snapshot retention: {retention['status']} | last attempt "
+            f"{local_time(retention['finished_at_ms'])} | removed rows "
+            f"{retention['removed_rows']}"
         )
         lines.append(
-            f"  Eligible rows awaiting hourly cleanup: {retention.get('pending_rows', 'unknown')}; oldest publication {local_time(retention.get('oldest_pending_ms'))}"
+            "  Eligible rows awaiting hourly cleanup: "
+            f"{retention.get('pending_rows', 'unknown')}; oldest publication "
+            f"{local_time(retention.get('oldest_pending_ms'))}"
         )
     for issue in data["issues"]:
         lines.append(f"  [{issue}] {ISSUE_HELP[issue]}")
@@ -1208,7 +1246,9 @@ def render(data: dict[str, Any]) -> str:
     )
     for entry in discovery.get("lists", []):
         lines.append(
-            f"    {entry['kind']}: last published {local_time(entry['generated_at_ms'])}; error {entry['error_type'] or 'none'}"
+            f"    {entry['kind']}: last published "
+            f"{local_time(entry['generated_at_ms'])}; error "
+            f"{entry['error_type'] or 'none'}"
         )
     ratings = data.get("ratings_enrichment", {})
     lines.append(
@@ -1217,7 +1257,8 @@ def render(data: dict[str, Any]) -> str:
     )
     for source in ratings.get("sources", []):
         lines.append(
-            f"    {source['source']}: {source['collected']}/{source['active']} collected; "
+            f"    {source['source']}: {source['collected']}/{source['active']} "
+            "collected; "
             f"stale {source['stale']}; unmatched {source.get('unmatched', 0)}; "
             f"configuration errors {source['configuration_errors']}"
         )
@@ -1234,16 +1275,20 @@ def render(data: dict[str, Any]) -> str:
     )
     for cinema in prices.get("cinemas", []):
         lines.append(
-            f"    {cinema_name(cinema['cinema_id'])}: {cinema['collected']}/{cinema['scheduled']} collected; invalid {cinema['invalid']}"
+            f"    {cinema_name(cinema['cinema_id'])}: {cinema['collected']}/"
+            f"{cinema['scheduled']} collected; invalid {cinema['invalid']}"
         )
     if prices.get("next24h"):
         coverage = prices["next24h"]
         lines.append(
-            f"    Next 24h: {coverage['displayable']}/{coverage['scheduled']} displayable; {coverage['stale']} expired, {coverage['stale_over_30m']} expired over 30 minutes"
+            f"    Next 24h: {coverage['displayable']}/{coverage['scheduled']} "
+            f"displayable; {coverage['stale']} expired, {coverage['stale_over_30m']} "
+            "expired over 30 minutes"
         )
     for error in prices.get("errors", []):
         lines.append(
-            f"    {cinema_name(error['cinema_id'])}: {error['reason']} | {error['booking_url']}"
+            f"    {cinema_name(error['cinema_id'])}: {error['reason']} | "
+            f"{error['booking_url']}"
         )
     for provider in prices.get("providers", []):
         lines.append(
@@ -1264,7 +1309,8 @@ def render(data: dict[str, Any]) -> str:
         lines.append(
             f"  Rollback archives: {storage.get('rollback_archives', 0)} | "
             f"{storage.get('rollback_archive_bytes', 0) / 1024**2:.2f} MiB; "
-            f"local backup advisory {storage.get('backup_budget_bytes', 6 * 1024**3) / 1024**3:.0f} GiB"
+            "local backup advisory "
+            f"{storage.get('backup_budget_bytes', 6 * 1024**3) / 1024**3:.0f} GiB"
             + (
                 " (compression grace active)"
                 if storage.get("backup_capacity_deferred")

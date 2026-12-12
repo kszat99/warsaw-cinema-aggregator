@@ -89,7 +89,8 @@ def date_catalog(
         snapshot = (
             connection.execute(
                 text(
-                    "SELECT * FROM imports WHERE id NOT IN (SELECT snapshot_id FROM snapshot_expirations) "
+                    "SELECT * FROM imports WHERE id NOT IN (SELECT snapshot_id FROM "
+                    "snapshot_expirations) "
                     + ("AND id=:snapshot_id " if snapshot_id is not None else "")
                     + "ORDER BY generated_at_ms DESC LIMIT 1"
                 ),

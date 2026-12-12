@@ -20,9 +20,12 @@ def upgrade() -> None:
     op.execute(
         "CREATE TABLE rating_provider_state (source TEXT PRIMARY KEY,"
         "last_request_ms BIGINT NOT NULL DEFAULT 0,"
-        "cooldown_until_ms BIGINT NOT NULL DEFAULT 0,failures INTEGER NOT NULL DEFAULT 0)"
+        "cooldown_until_ms BIGINT NOT NULL DEFAULT 0,failures INTEGER NOT NULL DEFAULT "
+        "0)"
     )
-    op.execute("INSERT INTO rating_provider_state(source) VALUES('tmdb'),('letterboxd')")
+    op.execute(
+        "INSERT INTO rating_provider_state(source) VALUES('tmdb'),('letterboxd')"
+    )
     op.execute(
         "CREATE TABLE rating_worker_state (id INTEGER PRIMARY KEY CHECK(id=1),"
         "heartbeat_ms BIGINT NOT NULL DEFAULT 0,plan_revision TEXT)"

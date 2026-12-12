@@ -157,7 +157,8 @@ def reserve(engine: Engine, now: int) -> dict[str, Any] | None:
             return None
         db.execute(
             text(
-                "UPDATE rating_provider_state SET last_request_ms=:now WHERE source='tmdb'"
+                "UPDATE rating_provider_state SET last_request_ms=:now WHERE "
+                "source='tmdb'"
             ),
             {"now": now},
         )
@@ -260,7 +261,8 @@ def _step(engine: Engine, client: httpx.Client, key: str, now: int) -> str:
                 if events:
                     db.execute(
                         text(
-                            "INSERT OR IGNORE INTO film_release_events VALUES(:tmdb_id,:country,:release_date,:release_type,:now)"
+                            "INSERT OR IGNORE INTO film_release_events "
+                            "VALUES(:tmdb_id,:country,:release_date,:release_type,:now)"
                         ),
                         [{**event, "now": now} for event in events],
                     )
@@ -273,9 +275,12 @@ def _step(engine: Engine, client: httpx.Client, key: str, now: int) -> str:
                     active = (
                         db.execute(
                             text(
-                                "SELECT 1 FROM screenings s JOIN screening_films f ON f.snapshot_id=s.snapshot_id "
-                                "AND f.ordinal=s.ordinal WHERE f.film_id=:film AND s.starts_at_ms>=:now "
-                                "AND s.snapshot_id=(SELECT id FROM imports ORDER BY generated_at_ms DESC LIMIT 1) LIMIT 1"
+                                "SELECT 1 FROM screenings s JOIN screening_films f ON "
+                                "f.snapshot_id=s.snapshot_id "
+                                "AND f.ordinal=s.ordinal WHERE f.film_id=:film AND "
+                                "s.starts_at_ms>=:now "
+                                "AND s.snapshot_id=(SELECT id FROM imports ORDER BY "
+                                "generated_at_ms DESC LIMIT 1) LIMIT 1"
                             ),
                             dict(film=linked, now=now),
                         ).scalar()
@@ -321,8 +326,10 @@ def _step(engine: Engine, client: httpx.Client, key: str, now: int) -> str:
         with engine.begin() as db:
             db.execute(
                 text(
-                    "UPDATE discovery_upcoming SET stage=:stage,next_due_ms=:due,candidates=:pool,"
-                    "collected=:collected,position=:position,attempts=0,cycle_started_ms=:started WHERE id=1"
+                    "UPDATE discovery_upcoming SET "
+                    "stage=:stage,next_due_ms=:due,candidates=:pool,"
+                    "collected=:collected,position=:position,attempts=0,"
+                    "cycle_started_ms=:started WHERE id=1"
                 ),
                 dict(
                     stage=next_stage,
@@ -338,7 +345,8 @@ def _step(engine: Engine, client: httpx.Client, key: str, now: int) -> str:
             )
         return "published" if complete else next_stage
     except (httpx.HTTPError, ValueError, TypeError, KeyError):
-        # Status is separate from exception text; request URLs/credentials never reach logs.
+        # Status is separate from exception text; request URLs/credentials never reach
+        # logs.
         code = locals().get("code", 0)
         error = (
             f"tmdb_http_{code}"
@@ -362,20 +370,24 @@ def _step(engine: Engine, client: httpx.Client, key: str, now: int) -> str:
             )
             db.execute(
                 text(
-                    "UPDATE discovery_upcoming SET next_due_ms=:due,attempts=attempts+1 WHERE id=1"
+                    "UPDATE discovery_upcoming SET "
+                    "next_due_ms=:due,attempts=attempts+1 WHERE id=1"
                 ),
                 {"due": pause},
             )
             if exhausted:
                 db.execute(
                     text(
-                        "UPDATE discovery_upcoming SET stage='poland',candidates='[]',collected='[]',position=0,attempts=0 WHERE id=1"
+                        "UPDATE discovery_upcoming SET "
+                        "stage='poland',candidates='[]',collected='[]',position=0,"
+                        "attempts=0 WHERE id=1"
                     )
                 )
             if code in {401, 403, 429}:
                 db.execute(
                     text(
-                        "UPDATE rating_provider_state SET cooldown_until_ms=:due WHERE source='tmdb'"
+                        "UPDATE rating_provider_state SET cooldown_until_ms=:due WHERE "
+                        "source='tmdb'"
                     ),
                     {"due": pause},
                 )

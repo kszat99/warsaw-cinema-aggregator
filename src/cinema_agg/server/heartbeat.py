@@ -125,7 +125,8 @@ def latest_heartbeat(database: Path, now: int | None = None) -> dict[str, Any] |
             # Let an in-flight HTTP request finish. A previous failure or stale
             # acknowledgement still applies, and a stuck attempt will alert.
             row = db.execute(
-                "SELECT * FROM attempts WHERE outcome!='started' ORDER BY id DESC LIMIT 1"
+                "SELECT * FROM attempts WHERE outcome!='started' ORDER BY id DESC "
+                "LIMIT 1"
             ).fetchone()
         return dict(row) if row else None
 

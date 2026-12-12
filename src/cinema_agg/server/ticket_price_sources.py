@@ -15,7 +15,9 @@ from bs4 import BeautifulSoup
 
 from .booking_identity import job_identity
 from .elektronik_probe import SEATS
-from .multikino_probe import API as MULTI_API, FREE, parse as validate_multikino
+from .multikino_probe import API as MULTI_API
+from .multikino_probe import FREE
+from .multikino_probe import parse as validate_multikino
 from .seat_providers import CITY_CINEMAS, MULTIKINO_CINEMAS
 
 
@@ -77,7 +79,8 @@ def eligibility(name: str) -> str:
     ):
         return "excluded"
     if re.fullmatch(
-        r"(?:(?:bilet (?:do kina )?|watch docs |festiwal filmow chinskich ))?normalny(?: (?:tydzien|weekend|tydz|[0-9]+))*(?: zl)?",
+        r"(?:(?:bilet (?:do kina )?|watch docs |festiwal filmow chinskich "
+        r"))?normalny(?: (?:tydzien|weekend|tydz|[0-9]+))*(?: zl)?",
         value,
     ):
         return "adult"
@@ -568,7 +571,8 @@ def fetch(row: dict[str, Any], client: httpx.Client) -> list[dict[str, Any]]:
             and not t.get("cardNumber")
             and t["areaCategoryCode"] in available
             and re.fullmatch(
-                r"bilet strefa (?:standard|(?:ultra )?lux(?: (?:super )?promo)?|vip(?: (?:super )?promo)?|(?:super )?promo)",
+                r"bilet strefa (?:standard|(?:ultra )?lux(?: (?:super )?promo)?|vip(?: "
+                r"(?:super )?promo)?|(?:super )?promo)",
                 normalized(t["name"]),
             )
         ]
@@ -668,7 +672,8 @@ def fetch(row: dict[str, Any], client: httpx.Client) -> list[dict[str, Any]]:
         s = BeautifulSoup(reader.read(links.pop()).text, "lxml")
         body = s.get_text(" ", strip=True)
         match = re.search(
-            r"Bilet normalny(?:\s*—[^:]{0,80})?\s+Cena jednostkowa:\s*([0-9]+[,.][0-9]{2})",
+            r"Bilet normalny(?:\s*—[^:]{0,80})?\s+Cena jednostkowa:\s*([0-9]+[,.][0-9]"
+            r"{2})",
             body,
         )
         return [offer("Bilet normalny", grosz(match[1]))] if match else []
