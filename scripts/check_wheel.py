@@ -1,10 +1,14 @@
 """Build and install a wheel into a fresh environment, outside the source tree."""
 import argparse
-from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+from contextlib import closing
+from pathlib import Path
+
+from release_manifest import describe
 
 
 def main() -> None:
@@ -19,6 +23,8 @@ def main() -> None:
         work = Path(folder)
         subprocess.run([uv, 'build', '--wheel', '--out-dir', str(work / 'wheel')], cwd=root, check=True)
         wheel, = (work / 'wheel').glob('*.whl')
+        release = describe('HEAD', wheel)
+        print('Verified wheel sources:', release['commit'], release['wheel_sha256'])
         env = work / 'environment'
         subprocess.run([uv, 'venv', '--python', sys.executable, str(env)], check=True)
         python = env / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
@@ -45,6 +51,10 @@ def main() -> None:
             str(python), '-I', '-m', 'cinema_agg.server.data',
             '--database', str(work / 'wheel-check.sqlite3'), 'migrate',
         ], cwd=work, check=True)
+        with closing(sqlite3.connect(work / 'wheel-check.sqlite3')) as db:
+            versions = db.execute('SELECT version_num FROM alembic_version').fetchall()
+            if versions != [(release['schema'],)]:
+                raise RuntimeError('Migrated database differs from packaged schema')
     print('Fresh wheel installation and imports passed; no cinema requests made.')
 
 

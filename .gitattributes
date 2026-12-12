@@ -1,3 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 deploy/* text eol=lf
+/src/**/*.py text eol=lf
+/requirements.txt text eol=lf
+/uv.lock text eol=lf
