@@ -35,20 +35,24 @@ class LocalRefreshTests(unittest.TestCase):
         self.git('push', 'origin', 'main')
         self.fake_python = self.root / 'python.cmd'
         self.fake_python.write_text(
-            '@echo off\necho harmless native stderr 1>&2\n'
+            '@echo off\nif "%~1"=="-c" exit /b 0\necho harmless native stderr 1>&2\n'
             '>dist\\showtimes.json echo {"test":true}\nexit /b 0\n', encoding='ascii'
         )
 
     def git(self, *args):
-        return subprocess.run(['git', *args], cwd=self.repo, capture_output=True,
-                              text=True, check=True).stdout.strip()
+        result = subprocess.run(['git', *args], cwd=self.repo, capture_output=True,
+                                text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
 
-    def run_refresh(self):
+    def run_refresh(self, retry_attempts=0):
         return subprocess.run([
             'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-File', str(SCRIPT), '-RepoRoot', str(self.repo),
             '-StateDir', str(self.state), '-PythonExecutable', str(self.fake_python),
             '-Force',
+            '-NetworkAttempts', '2', '-NetworkRetrySeconds', '0',
+            '-RetryAttempts', str(retry_attempts), '-RetryDelaySeconds', '0',
         ], capture_output=True, encoding='utf-8', timeout=40)
 
     def assert_failed(self, result):
@@ -64,7 +68,7 @@ class LocalRefreshTests(unittest.TestCase):
 
     def test_build_failure_does_not_commit_or_mark_success(self):
         before = self.git('rev-parse', 'HEAD')
-        self.fake_python.write_text('@echo off\necho build failed 1>&2\nexit /b 7\n')
+        self.fake_python.write_text('@echo off\nif "%~1"=="-c" exit /b 0\necho build failed 1>&2\nexit /b 7\n')
         self.assert_failed(self.run_refresh())
         self.assertEqual(before, self.git('rev-parse', 'HEAD'))
 
@@ -77,6 +81,46 @@ class LocalRefreshTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         logs = list((self.state / 'logs').glob('*.log'))
         self.assertIn('\u0141\u00f3d\u017a', logs[0].read_text(encoding='utf-8-sig'))
+
+    def test_dns_failure_does_not_build_or_publish(self):
+        before = self.git('rev-parse', 'HEAD')
+        self.fake_python.write_text(
+            '@echo off\nif "%~1"=="-c" exit /b 1\n'
+            '>build-started.txt echo unexpected\nexit /b 0\n', encoding='ascii'
+        )
+        result = self.run_refresh()
+        self.assert_failed(result)
+        self.assertIn('Checking network readiness (2/2)', result.stdout)
+        self.assertFalse((self.repo / 'build-started.txt').exists())
+        self.assertEqual(before, self.git('rev-parse', 'HEAD'))
+        self.assertEqual(before, self.git('rev-parse', 'origin/main'))
+
+    def test_dns_recovers_before_build(self):
+        self.fake_python.write_text(
+            '@echo off\nif not "%~1"=="-c" goto build\n'
+            'if exist dns-attempted.txt exit /b 0\n'
+            '>dns-attempted.txt echo attempted\nexit /b 1\n'
+            ':build\n>dist\\showtimes.json echo {"test":true}\nexit /b 0\n', encoding='ascii'
+        )
+        result = self.run_refresh()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Checking network readiness (2/2)', result.stdout)
+        self.assertTrue((self.state / 'last_success_date.txt').exists())
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.git('rev-parse', 'origin/main'))
+
+    def test_failed_build_retries_and_releases_lock(self):
+        self.fake_python.write_text(
+            '@echo off\nif "%~1"=="-c" exit /b 0\n'
+            'if exist build-attempted.txt goto build\n'
+            '>build-attempted.txt echo attempted\nexit /b 7\n'
+            ':build\n>dist\\showtimes.json echo {"test":true}\nexit /b 0\n', encoding='ascii'
+        )
+        result = self.run_refresh(retry_attempts=1)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Will retry in 0 seconds (1 retries remaining)', result.stdout)
+        self.assertNotIn('Another local refresh is already running', result.stdout)
+        self.assertTrue((self.state / 'last_success_date.txt').exists())
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.git('rev-parse', 'origin/main'))
 
     def test_development_branch_is_rejected(self):
         self.git('switch', '-c', 'codex/server-app')
@@ -102,6 +146,7 @@ class LocalRefreshTests(unittest.TestCase):
             'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-File', str(SCRIPT), '-RepoRoot', str(development),
             '-StateDir', str(self.state), '-PythonExecutable', str(self.fake_python), '-Force',
+            '-RetryAttempts', '0',
         ], capture_output=True, encoding='utf-8', timeout=40)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('Delegating scheduled refresh', result.stdout)

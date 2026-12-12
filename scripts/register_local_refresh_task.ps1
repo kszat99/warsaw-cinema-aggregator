@@ -15,7 +15,8 @@ if (-not (Test-Path $scriptPath)) {
 
 $action = New-ScheduledTaskAction `
     -Execute "powershell.exe" `
-    -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -RepoRoot `"$RepoRoot`""
+    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -RepoRoot `"$RepoRoot`" -Branch main" `
+    -WorkingDirectory $RepoRoot
 
 if (-not $AtLogOn -and -not $Daily) {
     $Daily = $true
@@ -26,13 +27,18 @@ if ($Daily) {
     $triggers += New-ScheduledTaskTrigger -Daily -At $DailyAt
 }
 if ($AtLogOn) {
-    $triggers += New-ScheduledTaskTrigger -AtLogOn
+    $logonTrigger = New-ScheduledTaskTrigger -AtLogOn
+    $logonTrigger.Delay = "PT2M"
+    $triggers += $logonTrigger
 }
 
 $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
     -StartWhenAvailable `
+    -RunOnlyIfNetworkAvailable `
+    -RestartCount 0 `
+    -MultipleInstances IgnoreNew `
     -ExecutionTimeLimit (New-TimeSpan -Hours 4)
 
 $principal = New-ScheduledTaskPrincipal `

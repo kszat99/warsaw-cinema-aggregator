@@ -3,7 +3,11 @@ param(
     [string]$Branch = "main",
     [switch]$Force,
     [string]$PythonExecutable = "",
-    [string]$StateDir = (Join-Path $env:LOCALAPPDATA "WarsawCinemaAggregator")
+    [string]$StateDir = (Join-Path $env:LOCALAPPDATA "WarsawCinemaAggregator"),
+    [ValidateRange(1, 20)][int]$NetworkAttempts = 6,
+    [ValidateRange(0, 60)][int]$NetworkRetrySeconds = 15,
+    [ValidateRange(0, 6)][int]$RetryAttempts = 6,
+    [ValidateRange(0, 3600)][int]$RetryDelaySeconds = 900
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,7 +24,9 @@ if (Test-Path -LiteralPath $routePath) {
         if (-not (Test-Path -LiteralPath $liveScript)) { throw "Live refresh script not found: $liveScript" }
         Write-Host "Delegating scheduled refresh to live checkout: $resolvedLive"
         $launchArgs = @("-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", $liveScript,
-            "-RepoRoot", $resolvedLive, "-Branch", $Branch, "-StateDir", $StateDir)
+            "-RepoRoot", $resolvedLive, "-Branch", $Branch, "-StateDir", $StateDir,
+            "-NetworkAttempts", $NetworkAttempts, "-NetworkRetrySeconds", $NetworkRetrySeconds,
+            "-RetryAttempts", $RetryAttempts, "-RetryDelaySeconds", $RetryDelaySeconds)
         if ($Force) { $launchArgs += "-Force" }
         if ($PythonExecutable) { $launchArgs += @("-PythonExecutable", $PythonExecutable) }
         $ErrorActionPreference = "Continue"
@@ -41,6 +47,7 @@ try {
 }
 
 $transcribing = $false
+$retryRefresh = $false
 try {
     $logDir = Join-Path $StateDir "logs"
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -103,9 +110,6 @@ try {
         }
     }
 
-    Invoke-CheckedGit -GitArgs @("fetch", "origin", $Branch) | ForEach-Object { Write-Host $_ }
-    Invoke-CheckedGit -GitArgs @("merge", "--ff-only", "origin/$Branch") | ForEach-Object { Write-Host $_ }
-
     if (-not $PythonExecutable) {
         $PythonExecutable = Join-Path $RepoRoot ".venv\Scripts\python.exe"
     }
@@ -117,6 +121,50 @@ try {
     $env:PYTHONUNBUFFERED = "1"
     $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
     [Console]::OutputEncoding = $OutputEncoding
+
+    # Check DNS in the same Python runtime that fetches schedules. Git can
+    # connect successfully while Python still cannot resolve cinema hosts.
+    $networkCheck = @'
+import socket
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
+from src.cinema_agg.config import CINEMAS
+
+hosts = sorted({urlsplit(c.url).hostname for c in CINEMAS} | {'github.com', 'www.multikino.pl'})
+def resolve(host):
+    try:
+        socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        return None
+    except OSError:
+        return host
+with ThreadPoolExecutor(max_workers=8) as pool:
+    failed = [host for host in pool.map(resolve, hosts) if host]
+if failed:
+    print('DNS not ready for: ' + ', '.join(failed), flush=True)
+    raise SystemExit(1)
+print('Cinema DNS checks passed.', flush=True)
+'@
+    $networkReady = $false
+    for ($attempt = 1; $attempt -le $NetworkAttempts; $attempt++) {
+        Write-Host "Checking network readiness ($attempt/$NetworkAttempts)..."
+        $previousPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            & $PythonExecutable -c $networkCheck 2>&1 | ForEach-Object { Write-Host ([string]$_) }
+            $networkExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousPreference
+        }
+        if ($networkExitCode -eq 0) { $networkReady = $true; break }
+        if ($attempt -lt $NetworkAttempts) { Start-Sleep -Seconds $NetworkRetrySeconds }
+    }
+    if (-not $networkReady) {
+        throw "Cinema DNS checks failed. No data published; the scheduled task will retry."
+    }
+
+    Invoke-CheckedGit -GitArgs @("fetch", "origin", $Branch) | ForEach-Object { Write-Host $_ }
+    Invoke-CheckedGit -GitArgs @("merge", "--ff-only", "origin/$Branch") | ForEach-Object { Write-Host $_ }
+
     $env:MULTIKINO_REQUEST_DELAY_SECONDS = "0"
     $env:MULTIKINO_RETRY_DELAYS_SECONDS = "0"
     $previousPreference = $ErrorActionPreference
@@ -151,8 +199,26 @@ try {
     Write-Host "Local cinema data refreshed and pushed successfully."
 } catch {
     Write-Host ("REFRESH FAILED: " + $_.Exception.Message)
-    exit 1
+    if ($RetryAttempts -eq 0) { exit 1 }
+    $retryRefresh = $true
+    Write-Host "Will retry in $RetryDelaySeconds seconds ($RetryAttempts retries remaining)."
 } finally {
     if ($transcribing) { Stop-Transcript | Out-Null }
     $runLock.Dispose()
+}
+
+# Retry inside the existing task too: installing a Task Scheduler restart
+# policy may require administrator rights. Release the publication lock first.
+if ($retryRefresh) {
+    Start-Sleep -Seconds $RetryDelaySeconds
+    $retryArgs = @("-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath,
+        "-RepoRoot", $RepoRoot, "-Branch", $Branch, "-StateDir", $StateDir,
+        "-NetworkAttempts", $NetworkAttempts,
+        "-NetworkRetrySeconds", $NetworkRetrySeconds, "-RetryAttempts", ($RetryAttempts - 1),
+        "-RetryDelaySeconds", $RetryDelaySeconds)
+    if ($Force) { $retryArgs += "-Force" }
+    if ($PythonExecutable) { $retryArgs += @("-PythonExecutable", $PythonExecutable) }
+    $ErrorActionPreference = "Continue"
+    & powershell.exe @retryArgs
+    exit $LASTEXITCODE
 }

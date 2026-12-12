@@ -17,6 +17,9 @@ build.log
 dist/showtimes.json
 dist/poster_cache.json
 /outputs/poster-review/
+/outputs/poster-review-14days/
+/outputs/operations-review/
+/dist/*.whl
 
 # --- Research & Temporary Debris ---
 # Ignore all research scripts in root
