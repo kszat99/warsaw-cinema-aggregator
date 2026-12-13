@@ -4,6 +4,7 @@ import argparse
 import gzip
 import json
 import re
+import sqlite3
 import subprocess
 from datetime import date, datetime
 from functools import lru_cache, partial
@@ -43,6 +44,49 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     host = 'ubuntu@51.68.136.108'
     identity = Path.home() / '.ssh/cinema_codex_deploy_ed25519'
 
+    reviews = None
+
+    def end_headers(self):
+        if self.reviews:
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+    def review_data(self, write=False):
+        if not self.reviews or self.path != "/review-data":
+            return self.send_error(404)
+        host = f"127.0.0.1:{self.server.server_port}"
+        if (self.headers.get("Host") != host or self.headers.get("X-Review") != "1"
+            or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            or (write and self.headers.get("Origin") != f"http://{host}")):
+            return self.send_error(403)
+        try:
+            path = Path(self.directory) / "snapshot.json"
+            week = saved_week(path, path.stat().st_mtime_ns)
+            if write:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 16384 or self.headers.get_content_type() != "application/json":
+                    return self.send_error(400)
+                request = json.loads(self.rfile.read(size))
+                self.reviews.save(week, request["key"], request["revision"], request["decision"])
+            body = json.dumps(self.reviews.project(week,queue=True),ensure_ascii=False).encode()
+        except self.reviews.conflict:
+            return self.send_error(409)
+        except (ValueError,TypeError,KeyError):
+            return self.send_error(400)
+        except (OSError, sqlite3.Error):
+            return self.send_error(503)
+        self.send_response(200)
+        self.send_header("Content-Type","application/json")
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Cross-Origin-Resource-Policy","same-origin")
+        self.send_header("Content-Length",str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        return self.review_data(write=True)
+
     def programme(self, parts):
         try:
             selected = parse_qs(parts.query)['date'][0]
@@ -54,6 +98,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         try:
             if saved:
                 result = saved_programme(Path(self.directory) / 'snapshot.json', selected)
+                if self.reviews:
+                    result = self.reviews.project(result)
                 body = gzip.compress(json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode(), 3)
             else:
                 script = f'DAYS=7\nSELECTED={selected!r}\n' + PROGRAMME + """
@@ -65,11 +111,14 @@ sys.stdout.buffer.write(gzip.compress(json.dumps(result,ensure_ascii=False,separ
                     '-o', 'ConnectTimeout=8', self.host, '/opt/cinema-pilot/.venv/bin/python -',
                 ], input=script.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     timeout=45, check=True).stdout
+                if self.reviews:
+                    result = self.reviews.project(json.loads(gzip.decompress(body)))
+                    body = gzip.compress(json.dumps(result,ensure_ascii=False,separators=(',',':')).encode(),3)
         except (subprocess.SubprocessError, OSError, ValueError, TypeError, KeyError, AttributeError):
             return self.send_error(503)
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
-        self.send_header('Cache-Control', 'no-store' if saved else 'private, max-age=60')
+        self.send_header('Cache-Control', 'no-store' if saved or self.reviews else 'private, max-age=60')
         self.send_header('Vary', 'Accept-Encoding')
         if 'gzip' in self.headers.get('Accept-Encoding', ''):
             self.send_header('Content-Encoding', 'gzip')
@@ -83,6 +132,8 @@ sys.stdout.buffer.write(gzip.compress(json.dumps(result,ensure_ascii=False,separ
         parts = urlsplit(self.path)
         if parts.scheme or parts.netloc:
             return self.send_error(404)
+        if parts.path == "/review-data":
+            return self.review_data()
         if parts.path == '/preview/programme' or (parts.path == '/snapshot.json' and parts.query):
             return self.programme(parts)
         if not parts.path.startswith('/api/'):
@@ -127,7 +178,12 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8767)
     parser.add_argument('--host', default=PreviewHandler.host)
     parser.add_argument('-i','--identity', type=Path, default=PreviewHandler.identity)
+    parser.add_argument('--reviews',action='store_true',help='Enable the local operator panel')
     args = parser.parse_args()
+    if args.reviews:
+        from reviews import Reviews
+        PreviewHandler.reviews = Reviews(Path(__file__).resolve().parents[1]/'outputs/operations-review/films.sqlite3')
+        print(f'Reviews: http://127.0.0.1:{args.port}/review.html',flush=True)
     PreviewHandler.host, PreviewHandler.identity = args.host, args.identity
     handler = partial(PreviewHandler, directory=str(Path(__file__).resolve().parent))
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler)

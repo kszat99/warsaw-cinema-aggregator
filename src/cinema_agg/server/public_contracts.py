@@ -32,6 +32,10 @@ class FilmView(BaseModel):
     cast: str | None = None
     genres: str | None = None
     production_year: int | None = None
+    release_year: int | None = None
+    directors: list[str] = Field(default_factory=list)
+    genre_keys: list[str] = Field(default_factory=list)
+    event_type: str = "film"
     tmdb_id: int | None = None
     ratings_url: str | None = None
     poster_url: str | None = None

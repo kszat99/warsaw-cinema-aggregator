@@ -121,6 +121,8 @@ class PosterService:
                     "url": f"https://image.tmdb.org/t/p/w342{poster}",
                     "tmdb_url": f"https://www.themoviedb.org/movie/{identity}",
                 }
+            # Exact labels sort first. Only dropped plausible rivals prevent verification.
+            decision["truncated"] = sum(c["exact_title"] for c in candidates.values()) > 5
             decision["candidates"] = sorted(candidates.values(), key=lambda c:
                                             (c["exact_title"], c["release_date"]), reverse=True)[:5]
             if not match and year and any(c["exact_title"] and not c["release_date"].startswith(str(year)) for c in candidates.values()):

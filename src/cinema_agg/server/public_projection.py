@@ -11,6 +11,7 @@ from sqlalchemy import Connection, text
 from .booking_identity import job_identity
 from .contracts import utc_datetime
 from .elektronik_probe import SALES_ENDED_MESSAGE
+from .film_metadata import facets
 from .multikino_probe import SOLD_OUT_ERROR_HTML
 from .public_contracts import (
     AttemptView,
@@ -103,11 +104,19 @@ def film_view(row: Mapping[str, Any]) -> FilmView | None:
             if payload.get("identity_status") == "tmdb_verified"
             else "provisional",
             display_title=label(payload.get("display_title")),
-            **fields,
+            original_title=fields["original_title"],
+            director=fields["director"],
+            genres=fields["genres"],
+            cast=fields["cast"],
             runtime_minutes=runtime,
             runtime_scope=metadata.get("runtime_scope")
             if metadata.get("runtime_scope") in {"base_film", "cinema_film_page"}
             else None,
+            **facets(
+                label(payload.get("display_title")) or "",
+                fields["director"], fields["genres"],
+            ),
+            release_year=positive(metadata.get("release_year"), 2200),
             production_year=positive(metadata.get("production_year"), 2200),
             tmdb_id=positive(metadata.get("tmdb_id"), 2**31 - 1),
             ratings_url=f"/api/v1/films/{identity}/ratings" if (
@@ -117,7 +126,7 @@ def film_view(row: Mapping[str, Any]) -> FilmView | None:
             field_sources={
                 k: url
                 for k, v in sources.items()
-                if k in {*fields, "runtime_minutes", "production_year"}
+                if k in {*fields, "runtime_minutes", "production_year", "release_year"}
                 and (url := public_url(v))
             }
             if isinstance(sources, dict)

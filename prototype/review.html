@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Kolejka weryfikacji · Kina Warszawy</title>
+<link rel="stylesheet" href="review.css">
+<script defer src="review.js"></script>
+</head>
+<body>
+<header><div class="brand"><b aria-hidden="true">KW</b> Kina Warszawy <span> / &nbsp; Redakcja</span></div>
+<a href="/" target="_blank" rel="noopener">Otwórz repertuar ↗</a></header>
+<main>
+<div class="line"><div><small>Panel lokalny · <span id="stamp">wczytywanie danych</span></small>
+<h1>Weryfikacja filmów</h1></div><label>Kino<select id="venue"><option value="">Wszystkie kina</option></select></label></div>
+<p class="hint">Zmiany dotyczą lokalnego podglądu. Po zapisaniu odśwież repertuar.</p>
+<div id="metrics"></div><p class="hint" id="scope"></p>
+<div class="work">
+<aside>
+<div class="controls">
+<label>Szukaj w kolejce<input type="search" id="query" placeholder="Tytuł, reżyser lub numer TMDB"></label>
+<div class="line"><select id="filter" aria-label="Stan weryfikacji">
+<option value="gaps">Do sprawdzenia</option><option value="suggestions">Z propozycją</option>
+<option value="unmatched">Bez TMDB</option><option value="year">Bez roku</option>
+<option value="events">Wydarzenia</option><option value="changed">Po zmianach</option>
+<option value="all">Wszystkie</option></select><strong id="total"></strong></div>
+</div>
+<div id="list"></div></aside>
+<section id="editor" hidden>
+<small id="meta"></small><h2 id="title"></h2>
+<p id="cinemas"></p><p id="credits"></p><div id="sources"></div>
+<form id="edit">
+<h3>Identyfikacja filmu</h3>
+<div id="identity"></div>
+<label>Przeszukaj lokalny katalog<input id="lookup" type="search" placeholder="Tytuł oryginalny, polski lub numer"></label>
+<div id="matches"></div>
+<div class="pair">
+<label>Numer TMDB<input id="tmdb_id" type="number" min="1" max="2147483647" placeholder="Wpisz numer"></label>
+<label>Rodzaj<select id="event_type"></select></label>
+</div>
+<div id="blocked"></div><div id="merge"></div>
+<h3>Dane filmu</h3>
+<p class="hint">Szare podpowiedzi pokazują dane źródłowe. Wpisz tylko poprawki. Puste pole przywraca wartość źródłową.</p>
+<label>Tytuł oryginalny<input id="original_title" maxlength="300"></label>
+<label>Reżyseria<input id="director" maxlength="500"></label>
+<label>Obsada<input id="cast" maxlength="1000"></label>
+<label>Gatunki<input id="genres" maxlength="300"></label>
+<div class="pair">
+<label>Rok produkcji<input type="number" id="production_year" min="1870" max="2200"></label>
+<label>Rok premiery<input type="number" id="release_year" min="1870" max="2200"></label>
+</div>
+<label>Uzasadnienie lub źródło<input id="note" maxlength="500" placeholder="Np. strona kina, katalog festiwalowy"></label>
+<details><summary>Historia decyzji</summary><div id="history"></div></details>
+<footer><button id="save">Zapisz zmiany</button><button type="button" id="undo">Cofnij ostatnią decyzję</button></footer>
+</form>
+</section>
+</div>
+</main><div role="status" id="status" hidden></div>
+</body></html>

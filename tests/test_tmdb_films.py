@@ -88,6 +88,39 @@ def test_complete_provider_metadata_still_resolves_identity_for_ratings(tmp_path
     assert row['film_metadata']['runtime_minutes']==181
 
 
+def test_localized_credits_verify_one_candidate_and_skip_truncated_search(tmp_path):
+    details = movie()
+    details["credits"]["cast"].append({"name": "Second Actor"})
+
+    class Candidates(Posters):
+        async def resolve(self, title, original_title=None):
+            return {"candidates": [dict(details, url="https://example.com/image")],
+                    "truncated": title.endswith("(2020)")}
+
+    def row(year):
+        return dict(title=details["title"], year=year, film_metadata=dict(
+            director="Anthony Russo, Joe Russo", cast="Robert Downey Jr., Second Actor",
+            source_url="https://cinema.example/details"))
+
+    rows = [row(None), row("2020"), row("2022")]
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx.Response(200, json=details)
+
+    async def run():
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        with patch("cinema_agg.tmdb_films.httpx.AsyncClient", return_value=client):
+            await TMDBFilmService(tmp_path / "credits.json").enrich(rows, Candidates())
+
+    asyncio.run(run())
+    assert rows[0]["film_metadata"]["tmdb_id"] == 299534
+    assert "tmdb_id" not in rows[1]["film_metadata"]
+    assert "tmdb_id" not in rows[2]["film_metadata"]
+    assert len(calls) == 2
+
+
 def test_known_year_mismatch_does_not_assign_metadata(tmp_path):
     row = {"title": "Avengers: Koniec gry", "year": "2026", "film_metadata": {}}
 
@@ -258,4 +291,4 @@ def test_verified_year_conflict_fills_poster_and_reuses_evidence(tmp_path):
             assert metadata["genres"] == "Thriller"
 
     asyncio.run(run())
-    assert len(calls) == 2  # candidate verification + detail fetch, then cached
+    assert len(calls) == 1  # Verification also supplies details, then both are cached.

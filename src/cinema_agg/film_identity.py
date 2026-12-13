@@ -9,14 +9,20 @@ from .posters import title_key
 
 
 def people(value):
-    return {title_key(p) for p in re.split(r"[,;]", value or "") if p.strip()}
+    return {title_key(p) for p in re.split(r"[,;/&]|\s+(?:i|and)\s+", value or "", flags=re.I) if title_key(p)}
+
+
+def matching_label(movie, source):
+    original = title_key(source.get("original_title") or "")
+    if original:
+        return original == title_key(movie.get("original_title") or "")
+    localized = title_key(source.get("cinema_title") or "")
+    return bool(localized and localized == title_key(movie.get("title") or ""))
 
 
 def evidence_for(movie, source):
     """Year conflicts require director AND two actors, never runtime alone."""
-    if title_key(movie.get("original_title") or "") != title_key(
-        source.get("original_title") or ""
-    ):
+    if not matching_label(movie, source):
         return None
     crew = movie.get("credits", {}).get("crew", [])
     directors = {
@@ -25,7 +31,7 @@ def evidence_for(movie, source):
         if p.get("job") == "Director" and p.get("name")
     }
     expected = people(source.get("director"))
-    if not expected or not expected.issubset(directors):
+    if expected and not expected.issubset(directors):
         return None
     actors = {
         title_key(p["name"])
@@ -36,19 +42,29 @@ def evidence_for(movie, source):
     year = source.get("production_year")
     release = str(movie.get("release_date") or "")[:4]
     same_year = bool(year and release == str(year))
-    if not same_year and len(overlap) < 2:
+    original = bool(title_key(source.get("original_title") or ""))
+    if not original:
+        # A localized label needs independent credits and cannot override a year conflict.
+        if not expected or len(overlap) < 2 or (year and not same_year):
+            return None
+    elif not expected:
+        if not same_year or len(overlap) < 2:
+            return None
+    elif not same_year and len(overlap) < 2:
         return None
     return {
         "tmdb_id": movie["id"],
-        "original_title_match": True,
-        "director_match": True,
+        "original_title_match": original,
+        "director_match": bool(expected),
         "matching_actors": sorted(overlap),
         "year_conflict": bool(year and not same_year),
-        "method": "cinema_title_director_cast_v1",
+        "method": "cinema_title_credits_v2",
     }
 
 
-async def verify_candidates(client, candidates, source, api_key):
+async def verify_candidates(client, candidates, source, api_key, *, details=None):
+    if len(candidates) > 5:
+        return None
     accepted = {}
     seen = set()
     for candidate in candidates[:5]:
@@ -56,9 +72,7 @@ async def verify_candidates(client, candidates, source, api_key):
         if type(identity) is not int or identity <= 0 or identity in seen:
             continue
         seen.add(identity)
-        if title_key(candidate.get("original_title") or "") != title_key(
-            source.get("original_title") or ""
-        ):
+        if not matching_label(candidate, source):
             continue
         try:
             response = await client.get(
@@ -79,6 +93,8 @@ async def verify_candidates(client, candidates, source, api_key):
             evidence = evidence_for(movie, source)
             if evidence:
                 accepted[identity] = evidence
+                if details is not None:
+                    details[identity] = movie
         except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
             # An unread candidate could be a competing match. Do not accept another.
             return None

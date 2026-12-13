@@ -24,7 +24,9 @@ def corrected_payload(
     if metadata.get("tmdb_id") not in (None, old_id):
         return None
     evidence = evidence_for(reference, metadata)
-    if not evidence:
+    if not evidence or not (
+        evidence["director_match"] and evidence["original_title_match"]
+    ):
         return None
     # Require independent people, not a title-only or year-only reconciliation.
     if len(evidence["matching_actors"]) < 2:

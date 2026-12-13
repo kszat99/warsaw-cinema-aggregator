@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, bindparam, text
 
 from .contracts import utc_datetime
 from .database import database_engine, require_schema
@@ -109,6 +109,41 @@ def _link_payload(
     )
 
 
+def reuse_catalogue(engine: Engine, groups: list[dict[str, Any]]) -> None:
+    """Reuse durable TMDB facts only for a newly confirmed matching ID."""
+    by_url: dict[str, list[dict[str, Any]]] = {}
+    for group in groups:
+        metadata = group.get("film_metadata") or {}
+        identity = metadata.get("tmdb_id")
+        if type(identity) is int and identity > 0:
+            url = f"https://www.themoviedb.org/movie/{identity}"
+            by_url.setdefault(url, []).append(metadata)
+    if not by_url:
+        return
+    query = text(
+        "SELECT source_url,payload FROM film_sources WHERE source_url IN :urls"
+    ).bindparams(bindparam("urls", expanding=True))
+    with engine.connect() as db:
+        records = db.execute(query, {"urls": list(by_url)}).all()
+    for url, raw in records:
+        if not raw:
+            continue
+        try:
+            record = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or record.get("source_url") != url:
+            continue
+        for metadata in by_url[url]:
+            if record.get("tmdb_id") != metadata["tmdb_id"]:
+                continue
+            stable = ("original_title", "director", "cast", "genres", "release_year")
+            for field in stable:
+                if not metadata.get(field) and record.get(field):
+                    metadata[field] = record[field]
+                    metadata.setdefault("field_sources", {})[field] = url
+
+
 def publish(
     engine: Engine,
     snapshot: str,
@@ -120,6 +155,7 @@ def publish(
     """Promote provisional identities without overwriting verified conflicts."""
     linked = 0
     sources = sources or {}
+    reuse_catalogue(engine, groups)
     for group in groups:
         metadata = without_descriptions(group.get("film_metadata") or {})
         tmdb_id = metadata.get("tmdb_id")

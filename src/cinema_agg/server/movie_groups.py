@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 
 from ..posters import film_title, title_key
 from .contracts import ScreeningView, SnapshotView
+from .film_metadata import combine_verified
 from .public_contracts import FilmView
 from .public_projection import confirmed_tmdb_id, film_view, public_url
 from .repository import screenings_page
@@ -341,7 +342,7 @@ def movies_page(
             ),
             reverse=True,
         )
-        film = candidates[0] if candidates else None
+        film = combine_verified(candidates[0], candidates) if candidates else None
         # Provider-specific cut runtimes belong to individual screenings.
         group_film = (
             film.model_copy(

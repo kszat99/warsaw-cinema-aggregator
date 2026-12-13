@@ -35,6 +35,22 @@ def group(tmdb_id=None):
                 metadata_sources=[], url=None)
 
 
+def test_catalogue_reuses_only_verified_film_facts(dataset):
+    _, engine, _, now = dataset
+    url = "https://www.themoviedb.org/movie/123"
+    record = dict(source_url=url, tmdb_id=123, director="Old", release_year=1994,
+                  runtime_minutes=120, genres="Drama")
+    with engine.begin() as db:
+        db.execute(text("INSERT INTO film_sources VALUES (:url,:now,:payload)"),
+                   dict(url=url, now=now, payload=json.dumps(record)))
+    matched, other, unknown = group(123), group(321), group()
+    worker.reuse_catalogue(engine, [matched, other, unknown])
+    m = matched["film_metadata"]
+    assert m["director"] == "Director" and m["release_year"] == 1994
+    assert m["runtime_minutes"] == 90 and m["field_sources"]["genres"] == url
+    assert "genres" not in other["film_metadata"] and "genres" not in unknown["film_metadata"]
+
+
 def test_bounded_selection_promotion_and_provider_runtime_isolation(dataset):
     path, engine, snapshot, now = dataset
     chosen_snapshot, selected = worker.select_work(engine, now, 1)

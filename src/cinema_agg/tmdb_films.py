@@ -41,15 +41,26 @@ class TMDBFilmService:
                     lookup, original_title=previous.get("original_title")
                 )
                 evidence = None
+                checked_details = {}
                 identity = decision.get("tmdb_id")
+                original = previous.get("original_title")
+                director = previous.get("director")
+                cast = previous.get("cast")
+                fields = previous.get("field_sources", {})
+                independent = all(
+                    "themoviedb.org" not in str(fields.get(k, previous.get("source_url", "")))
+                    for k in ("director", "cast", "original_title", "production_year")
+                )
                 if (
-                    not identity
-                    and previous.get("original_title")
-                    and previous.get("director")
+                    not identity and independent
+                    and not decision.get("truncated", len(decision.get("candidates", [])) >= 5)
+                    and ((original and director) or (director and cast)
+                         or (original and year and cast))
                 ):
-                    evidence_key = "evidence:" + json.dumps(
+                    evidence_key = "evidence-v2:" + json.dumps(
                         [
                             title,
+                            [c.get("id") for c in decision.get("candidates", [])],
                             previous.get("original_title"),
                             previous.get("director"),
                             previous.get("cast"),
@@ -64,8 +75,10 @@ class TMDBFilmService:
                         evidence = await verify_candidates(
                             client,
                             decision.get("candidates", []),
-                            previous,
+                            {**previous, "cinema_title": title,
+                             "production_year": previous.get("production_year") or year or None},
                             posters.api_key,
+                            details=checked_details,
                         )
                         if evidence:
                             self.cache[evidence_key] = {
@@ -96,22 +109,24 @@ class TMDBFilmService:
                     or time.time() - metadata.get("checked_at", 0) > 7 * 86400
                 ):
                     try:
-                        response = await client.get(
-                            f"https://api.themoviedb.org/3/movie/{identity}",
-                            params={
-                                "api_key": posters.api_key,
-                                "language": "pl-PL",
-                                "append_to_response": "credits",
-                            },
-                            follow_redirects=False,
-                        )
-                        response.raise_for_status()
-                        if (
-                            response.status_code != 200
-                            or len(response.content) > 2_000_000
-                        ):
-                            raise ValueError("Unexpected TMDB detail response")
-                        movie = response.json()
+                        movie = checked_details.get(identity)
+                        if movie is None:
+                            response = await client.get(
+                                f"https://api.themoviedb.org/3/movie/{identity}",
+                                params={
+                                    "api_key": posters.api_key,
+                                    "language": "pl-PL",
+                                    "append_to_response": "credits",
+                                },
+                                follow_redirects=False,
+                            )
+                            response.raise_for_status()
+                            if (
+                                response.status_code != 200
+                                or len(response.content) > 2_000_000
+                            ):
+                                raise ValueError("Unexpected TMDB detail response")
+                            movie = response.json()
                         if (
                             movie.get("id") != identity
                             or not isinstance(movie.get("title"), str)
@@ -249,7 +264,7 @@ class TMDBFilmService:
                         row.update(
                             url=candidate["url"],
                             source="tmdb",
-                            reason="Original title, director and cast verified automatically",
+                            reason="Title and independent credits verified automatically",
                         )
                 combined["field_sources"] = {
                     k: (

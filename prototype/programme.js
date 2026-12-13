@@ -101,6 +101,8 @@ function facts(film, title) {
     if (!film) return "";
     const fields = [
         ["Tytuł oryginalny", film.original_title !== title && film.original_title],
+        ["Rok produkcji", film.production_year],
+        ["Rok premiery (TMDB)", film.release_year],
         ["Reżyseria", film.director],
         ["Obsada", film.cast],
     ].filter(([, value]) => value);
@@ -158,7 +160,10 @@ function summary(film, screenings = []) {
     const runtimes = [...new Set(screenings.map(s => s.runtime_minutes).filter(Boolean))];
     const runtime = film?.runtime_minutes ? `${film.runtime_minutes} min`
         : runtimes.length === 1 ? `Seans: ${runtimes[0]} min` : '';
-    return [film?.production_year, runtime, film?.genres]
+    const kind = {short:"Krótki metraż", marathon:"Maraton", collection:"Zestaw filmów",
+        stage:"Opera / teatr", concert:"Koncert", festival:"Festiwal", special:"Pokaz specjalny"}[film?.event_type];
+    const year = film?.production_year ?? (film?.release_year ? `premiera ${film.release_year}` : "");
+    return [kind, year, runtime, film?.genres]
         .filter(Boolean).map(text).join(" · ");
 }
 

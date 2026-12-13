@@ -1,6 +1,6 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated 2026-12-13 · **Next step — review the Phase C findings and start the desktop redesign. Staging and provider destination checks remain open.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
+Updated 2026-12-13 · **Next step — start Phase D desktop redesign using the local review-enabled preview. Staging and provider destination checks remain open.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
 
 ## Resume here
 
@@ -37,6 +37,19 @@ Follow A–F below for current priorities. Section 11 retains the original engin
 
 **Done when** a visitor can find a verified screening and reach the correct booking page even if optional data fails. Record cold and warm timings separately for SSH preview and staging. Initial staging targets are under 2 s to usable listings, under 1 s cached, under 100 ms for local filters and ideally under 500 KB of compressed initial data. Reassess against measured devices and networks.
 
+### C.5. Improve film metadata and give operators a review queue
+
+- [x] Expose production and original release years separately. Prefer production year in the programme summary. Use this same fallback for future general filters. Retain the source of each value and preserve disagreements.
+- [x] Fill gaps from compatible verified records. Reuse durable film identities, keep screening runtime and edition local and avoid title-only cross-venue merges.
+- [x] Verify ambiguous candidates using independent Polish or original titles, directors, year and cast. Retain ties and incomplete searches for review.
+- [x] Keep raw credits and genre text alongside normalized values. Separate collections, marathons, concerts, stage broadcasts and other events from individual films.
+- [x] Provide a private review panel with source evidence, candidate comparison, manual TMDB IDs, rejections, corrections, duplicate resolution, event types, decision history and undo.
+- [x] Report coverage by group, screening and cinema. Keep independent cinemas visible.
+
+[Local review workflow](prototype/README.md#manual-film-review) · December 13. In the 3,996-screening export, using stored original release years raises usable year coverage from 592 to 3,335 screenings (54 to 129 of 302 groups). The review panel separates 26 event groups from 276 film and short-film groups. Those films cover 3,951 screenings, with directors on 93.2%, genres on 93.5% and usable years on 84.3%. These figures describe the saved week before any manual decisions. The new automatic matcher has only been exercised offline.
+
+- [ ] During controlled rollout, compare matcher outcomes on a fresh publication and check remakes, special editions and the Tęcza example. Track a 95% target per field on film screenings and compare venues separately. Keep manual decisions local until a reviewed production import and rollback process exists. Never expose the loopback editor on the public site.
+
 ### D. Redesign desktop and mobile around finding a screening
 
 Use the [design brief](docs/WEBSITE_DESIGN_BRIEF.md) and [desktop research](docs/DESKTOP_DESIGN_RESEARCH.md). Test alternatives before settling the layout.
@@ -69,7 +82,7 @@ Let someone follow a kind of film without knowing its title. For example, “Tel
 **Feasibility.** Director and genre are currently optional text, production year is optional, and stored ratings include source, score, vote count and freshness. A local filter is straightforward. Reliable email delivery depends on consistent credits, late metadata and the [native subscription workflow](docs/discovery-and-notifications.md#native-email-workflow). No additional cinema requests are needed per subscriber.
 
 - [x] **Phase C — measure coverage.** [Audit by venue](docs/preview-review-2026-12-13.md#coverage-by-cinema) found 152 of 302 groups with directors, 160 with genres, 54 with production years and 104 with usable TMDB averages.
-- [ ] **Phase D — match credits.** Preserve multiple directors and map genre variants to stable categories. Prefer verified person IDs where available. Otherwise match unambiguous full credits, never a surname substring. Allow a director-only rule to use trusted cinema credits even without a TMDB link.
+- [ ] **Phase D — match credits.** Use the Phase C.5 director list and normalized genre keys while retaining original credits. Prefer verified person IDs where available. Otherwise match unambiguous full credits, never a surname substring. Allow a director-only rule to use trusted cinema credits even without a TMDB link.
 - [ ] **Phase D — preview rules.** Combine different filters with AND and selections within a filter with OR. Support multiple directors, genres, inclusive production years, cinema and format. Treat “Coen brothers” as a shortcut for Joel or Ethan and show both selections. Start with one optional rating source, an inclusive minimum score and an optional minimum vote count. Default to TMDB out of 10 when a score is requested. Offer existing Letterboxd (5) and Filmweb (10) scores. Use stored records only, with no new provider or scoring fetch. Show how many films lack required data.
 - [ ] **Phase F — deliver confirmed subscriptions.** Reuse one-time and continuing email preferences, management and unsubscribe. Match verified future screenings after publication and recheck when credits or scores arrive. Missing or stale required data stays pending. Unselected fields never block a match. Revalidate before sending, group by film, deduplicate by subscription and screening across refreshes and score changes, and cap continuing mail at one per Warsaw day.
 
