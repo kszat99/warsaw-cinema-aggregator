@@ -77,7 +77,6 @@ def test_exhausted_lock_logs_acquisition_failure(tmp_path, monkeypatch, caplog):
 
 
 def test_connection_setup_retries_exclusive_lock(tmp_path, monkeypatch):
-    from types import SimpleNamespace
     path = tmp_path / "db.sqlite3"
     migrate(path)
     monkeypatch.setattr(database, 'BUSY_TIMEOUT_MS', 25)
@@ -96,13 +95,18 @@ def test_connection_setup_retries_exclusive_lock(tmp_path, monkeypatch):
         blocker.execute('BEGIN EXCLUSIVE')
         return connection
 
-    def release_on_retry(message, attempt):
-        waits.append((message, attempt))
-        blocker.execute('ROLLBACK')
+    logger = database.logging.getLogger(database.__name__)
+    original_warning = logger.warning
+
+    def release_on_retry(message, *args, **kwargs):
+        # Slow commits also log a warning, with no retry argument.
+        if message.startswith("database_connection_lock_wait "):
+            waits.append((message, args[0]))
+            blocker.execute('ROLLBACK')
+        original_warning(message, *args, **kwargs)
 
     monkeypatch.setattr(database.sqlite3, 'connect', connect_with_lock)
-    monkeypatch.setattr(database, 'logging', SimpleNamespace(
-        getLogger=lambda *args: SimpleNamespace(warning=release_on_retry)))
+    monkeypatch.setattr(logger, 'warning', release_on_retry)
     engine = database_engine(path, readonly=False)
     try:
         with engine.begin() as connection:
