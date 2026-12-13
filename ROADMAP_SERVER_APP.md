@@ -1,6 +1,6 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated 2026-12-13 · **Next step — debug first load and refresh in the live preview.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
+Updated 2026-12-13 · **Next step — review the Phase C findings and start the desktop redesign. Staging and provider destination checks remain open.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
 
 ## Resume here
 
@@ -25,11 +25,15 @@ Follow A–F below for current priorities. Section 11 retains the original engin
 
 ### C. Debug the existing live preview
 
-- [ ] Fix first paint. Prefer today in Warsaw, then the next relevant date. Distinguish loading, expired fallback, unconfirmed listings and genuinely empty results. Test midnight rollover, missing or malformed snapshots and failed refreshes.
-- [ ] Load the selected day first. Measure server filtering, compressed payloads, caching and on-demand week browsing. Preserve snapshot and grouping consistency across pages. Keep discovery, posters and rating failures independent of programme loading.
-- [ ] Preserve filters, focus, scroll and open details during refresh. Check rating summaries against detail views and show the affected cinema and date in uncertainty messages.
-- [ ] Audit representative bookings across providers, including unavailable sales, booking-only events, exact and estimated prices, online fees, free tickets and stale quotes. Document provider capabilities in one place. Track missing posters, Polish descriptions, unmatched identities and duplicate groups for review.
-- [ ] Add automated browser regressions for these states, search aliases, combinations of filters, long titles, missing artwork and keyboard navigation. Capture representative desktop and phone layouts.
+- [x] Fix first paint. Prefer today in Warsaw, then the next relevant date. Distinguish loading, expired fallback, unconfirmed listings and genuinely empty results. Test midnight rollover, missing or malformed snapshots and failed refreshes.
+- [x] Load the selected day first. Measure server filtering, compressed payloads, caching and on-demand week browsing. Preserve snapshot and grouping consistency across pages. Keep discovery, posters and rating failures independent of programme loading.
+- [x] Preserve filters, focus, scroll and open details during refresh. Check rating summaries against detail views and show the affected cinema and date in uncertainty messages.
+- [x] Audit representative bookings across providers, including unavailable sales, booking-only events, exact and estimated prices, online fees, free tickets and stale quotes. Document provider capabilities in one place. Track missing posters, Polish descriptions, unmatched identities and duplicate groups for review.
+- [x] Add automated browser regressions for these states, search aliases, combinations of filters, long titles, missing artwork and keyboard navigation. Capture representative desktop and phone layouts.
+
+[Phase C review and cinema coverage](docs/preview-review-2026-12-13.md) record ten offline browser checks and two local SSH runs. Saved listings appeared in 0.21–0.42 s, cached live listings in 0.12 s and cold live listings in 6.39–6.87 s. The preview matched stored URLs and times for 678 verified screenings. Development only.
+
+- [ ] Verify external destinations across providers. Measure cold and warm staging with artwork and without a saved copy. Profile slow live reads. Keep this release gate open alongside Phase D.
 
 **Done when** a visitor can find a verified screening and reach the correct booking page even if optional data fails. Record cold and warm timings separately for SSH preview and staging. Initial staging targets are under 2 s to usable listings, under 1 s cached, under 100 ms for local filters and ideally under 500 KB of compressed initial data. Reassess against measured devices and networks.
 
@@ -39,6 +43,7 @@ Use the [design brief](docs/WEBSITE_DESIGN_BRIEF.md) and [desktop research](docs
 
 - [ ] Desktop first. Bring search and dates forward, keep discovery accessible, compact cinema rows and make showtimes the strongest visual element. Explain price, fees, availability and observation age progressively. Design intentional poster fallbacks.
 - [ ] Add time, language and format filters, earliest-showing sort, shareable URLs and remembered cinema preferences. Evaluate price and rating sorts with unknown values.
+- [ ] Prototype the [saved search](#saved-search-alerts) filters and show matching screenings before signup. Use the same matching rules for the preview and future email alerts.
 - [ ] Give phones a dedicated layout with reachable date controls, compact filters, touch-friendly showtimes, a detail sheet and reliable return to results. Test narrow screens, keyboard focus, contrast and slow connections.
 - [ ] Explain popularity as observed unavailable seats with coverage. Keep newly listed films, returning films and Polish or international release dates distinct.
 
@@ -56,6 +61,19 @@ Use the [design brief](docs/WEBSITE_DESIGN_BRIEF.md) and [desktop research](docs
 
 - [ ] Implement [native email notifications](docs/discovery-and-notifications.md) with confirmation, preferences, deduplication and unsubscribe. Evaluate watchlists, calendar export, price comparisons, last-chance screenings and occupancy trends using beta feedback.
 - [ ] Consolidate current status, architecture, runbooks and release evidence into linked documents. Keep the active checklist short and archive dated reviews separately.
+
+#### Saved search alerts
+
+Let someone follow a kind of film without knowing its title. For example, “Tell me when Tęcza lists a film directed by either Coen brother from 1980–1999.” Offer **Save this search** from programme results, show why each film matches and let users edit the rule.
+
+**Feasibility.** Director and genre are currently optional text, production year is optional, and stored ratings include source, score, vote count and freshness. A local filter is straightforward. Reliable email delivery depends on consistent credits, late metadata and the [native subscription workflow](docs/discovery-and-notifications.md#native-email-workflow). No additional cinema requests are needed per subscriber.
+
+- [x] **Phase C — measure coverage.** [Audit by venue](docs/preview-review-2026-12-13.md#coverage-by-cinema) found 152 of 302 groups with directors, 160 with genres, 54 with production years and 104 with usable TMDB averages.
+- [ ] **Phase D — match credits.** Preserve multiple directors and map genre variants to stable categories. Prefer verified person IDs where available. Otherwise match unambiguous full credits, never a surname substring. Allow a director-only rule to use trusted cinema credits even without a TMDB link.
+- [ ] **Phase D — preview rules.** Combine different filters with AND and selections within a filter with OR. Support multiple directors, genres, inclusive production years, cinema and format. Treat “Coen brothers” as a shortcut for Joel or Ethan and show both selections. Start with one optional rating source, an inclusive minimum score and an optional minimum vote count. Default to TMDB out of 10 when a score is requested. Offer existing Letterboxd (5) and Filmweb (10) scores. Use stored records only, with no new provider or scoring fetch. Show how many films lack required data.
+- [ ] **Phase F — deliver confirmed subscriptions.** Reuse one-time and continuing email preferences, management and unsubscribe. Match verified future screenings after publication and recheck when credits or scores arrive. Missing or stale required data stays pending. Unselected fields never block a match. Revalidate before sending, group by film, deduplicate by subscription and screening across refreshes and score changes, and cap continuing mail at one per Warsaw day.
+
+**Acceptance example from December 13, 2026.** The stored Tęcza programme lists *Śmiertelnie proste* (*Blood Simple*, 1984) on December 18, 19 and 20. Both directors are credited. The director/year rule should preview three screenings and group them in one email. A rule also requiring Crime or a TMDB minimum must wait for the missing field. Test late enrichment, same-name directors, inclusive boundaries, cancelled screenings and repeated publication without duplicate mail.
 
 ## Review and deployment history
 

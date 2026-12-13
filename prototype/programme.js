@@ -39,16 +39,18 @@ let rendered = 0;
 const shelfItems = [];
 const hasStarted = screening => screening.start <= new Date();
 let liveMode = false;
-let refreshing = false;
+
 let pendingProgramme = null;
 const ratingsFetchedAt = new Map();
 const readingDetails = () => $("film-dialog").open || document.querySelector('#results details[open]');
 
 function applyPending() {
-    if (!pendingProgramme || readingDetails()) return;
-    const next = pendingProgramme;
-    pendingProgramme = null;
-    applyProgramme(next);
+    if (readingDetails()) return;
+    if (!pendingProgramme) {
+        applyDiscovery();
+        return;
+    }
+    applyProgramme(pendingProgramme);
 }
 
 async function api(path, query = {}) {
@@ -57,43 +59,28 @@ async function api(path, query = {}) {
     return response.json();
 }
 
-async function liveProgramme(cachedRatings = {}) {
-    let page = await api('movies', {limit:50});
-    const snapshot = page.snapshot;
-    if (!snapshot) throw new Error('No published programme');
-    const dates = await api('dates', {snapshot_id:snapshot.id});
-    const catalogue = await api('cinemas');
-    const discovery = await api('discovery');
-    const first = dateKey.format(new Date());
-    const end = new Date(`${first}T12:00:00Z`);
-    end.setUTCDate(end.getUTCDate()+6);
-    const last = dateKey.format(end);
-    const movies = [];
-    let pages = 0;
-    while (true) {
-        for (const movie of page.movies) {
-            movie.screenings = movie.screenings.filter(s => {
-                const date = dateKey.format(new Date(s.starts_at));
-                return first <= date && date <= last;
-            });
-            if (movie.screenings.length) movies.push(movie);
-        }
-        if (page.next_offset == null) break;
-        if (++pages > 100) throw new Error('Programme pagination exceeded bound');
-        page = await api('movies', {limit:50,offset:page.next_offset,
-            snapshot_id:snapshot.id,grouping_revision:page.grouping_revision});
-    }
-    return {as_of:dates.as_of, snapshot, dates:dates.dates.filter(d => first <= d.date && d.date <= last),
-        cinemas:catalogue.cinemas, discovery:discovery.lists, movies, ratings:cachedRatings};
+function validRatings(values) {
+    return Array.isArray(values) ? values.filter(r => r && Number.isFinite(r.score)
+        && [5,10].includes(r.scale_max) && ["tmdb","letterboxd","filmweb"].includes(r.source)) : [];
 }
 
 async function freshRatings(identity) {
     if (!liveMode || !Number.isInteger(identity) || Date.now()-(ratingsFetchedAt.get(identity) ?? 0)<300_000) return;
     try {
         const result = await api(`films/${identity}/ratings`);
-        data.ratings[identity] = result.ratings;
+        if (!Array.isArray(result.ratings)) return;
+        data.ratings[identity] = validRatings(result.ratings);
+        updateBadges(identity);
         ratingsFetchedAt.set(identity, Date.now());
+        return true;
     } catch { /* Keep the last stored ratings if this film is not registered yet. */ }
+}
+
+function updateBadges(identity) {
+    for (const card of $("results").querySelectorAll(".film-item")) {
+        const movie = data.movies[Number(card.querySelector("[data-movie]").dataset.movie)];
+        if (!identity || movie.film?.tmdb_id === identity) card.querySelector(".scores").innerHTML = ratingSummary(movie.film);
+    }
 }
 
 function ratingSummary(film) {
@@ -219,12 +206,12 @@ function availability(screening) {
 function showtime(screening) {
     const state = availability(screening);
     const hour = time.format(screening.start);
-    const booking = safeUrl(screening.booking_url);
+    const booking = screening.schedule_status === "removed" ? "" : safeUrl(screening.booking_url);
     // Older saved previews used an online total as the headline amount.
-    const price = screening.ticket_price && Object.hasOwn(screening.ticket_price, "online_fee_grosz")
-        ? screening.ticket_price : null;
+    const quote = screening.ticket_price;
+    const price = quote && !quote.stale && Object.hasOwn(quote, "online_fee_grosz") ? quote : null;
     const priceLabel = price?.amount_grosz != null && !price.stale
-        ? `${price.kind === "from" ? "Od" : price.kind === "estimated" ? "Normalny: ok." : "Normalny:"} ${money.format(price.amount_grosz / 100)}`
+        ? price.amount_grosz === 0 ? "Wstęp wolny" : `${price.kind === "from" ? "Od" : price.kind === "estimated" ? "Normalny: ok." : "Normalny:"} ${money.format(price.amount_grosz / 100)}`
         : "Sprawdź cenę";
     const language = {
         dub: "dubbing", dubbing: "dubbing", nap: "napisy", sub: "napisy", subtitles: "napisy",
@@ -240,8 +227,8 @@ function showtime(screening) {
             <p>${text(priceLabel)}${price?.offer && normalize(price.offer) !== "normalny" ? ` · ${text(price.offer)}` : ""}</p>
             ${price?.kind === "estimated" ? `<p>${price.reason === "inferred_from_verified_luna_price_point" ? "Podział ceny według sprawdzonej oferty normalnej 25 zł + 2 zł online." : "Cena oszacowana z przedziału cen tego seansu."}</p>` : ""}
             ${price?.amount_grosz != null ? (price.online_fee_grosz > 0 ? `<p>+ ${text(money.format(price.online_fee_grosz / 100))} opłaty za zakup online</p>` : price.online_fee_grosz == null ? "<p>Opłata za zakup online: sprawdź na stronie kina.</p>" : "") : ""}
-            ${price?.checked_at ? `<p class="checked-at">Cena sprawdzona ${stamp.format(new Date(price.checked_at))}</p>` : ""}
-            ${state.checked ? `<p class="checked-at">Odczyt ${stamp.format(new Date(state.checked))}</p>` : ""}
+            ${Number.isFinite(Date.parse(price?.checked_at)) ? `<p class="checked-at">Cena sprawdzona ${stamp.format(new Date(price.checked_at))}</p>` : ""}
+            ${Number.isFinite(Date.parse(state.checked)) ? `<p class="checked-at">Odczyt ${stamp.format(new Date(state.checked))}</p>` : ""}
             ${state.previous ? "<p>Nowszy odczyt jest niedostępny.</p>" : ""}
             ${booking ? `<a class="booking" href="${text(booking)}" target="_blank" rel="noopener noreferrer">${screening.booking_link_kind === "direct" ? "Przejdź do rezerwacji" : "Otwórz stronę kina"} ↗</a>` : ""}
         </div>
@@ -252,14 +239,14 @@ function filmCard(movie, screenings) {
     const venues = Map.groupBy(screenings, screening => screening.cinema_name);
     const extra = facts(movie.film, movie.title);
     const meta = summary(movie.film, screenings);
-    return `<article class="film-item">
+    return `<article class="film-item" data-id="${text(movie.id)}">
         <div class="film-top">
             <button type="button" class="film-open poster-open" data-movie="${data.movies.indexOf(movie)}" aria-label="${text(`Informacje o filmie: ${movie.title}`)}">${poster(movie.poster_url, movie.title)}</button>
             <div><h3><button type="button" class="film-open title-open" data-movie="${data.movies.indexOf(movie)}">${text(movie.title)}</button></h3>
                 ${meta ? `<p class="film-meta">${meta}</p>` : ""}
-                ${ratingSummary(movie.film)}
+                <div class="scores">${ratingSummary(movie.film)}</div>
                 ${movie.version === "ukrainian" ? '<span class="version">Wersja ukraińska</span>' : ""}
-                ${extra ? `<details class="film-details"><summary>Informacje o filmie</summary>${extra}</details>` : ""}
+                ${extra ? `<details class="film-details"><summary>Informacje o filmie</summary><div class="inline-facts">${extra}</div></details>` : ""}
             </div>
         </div>
         ${[...venues].sort(([a], [b]) => collator.compare(a, b)).map(([venue, entries]) =>
@@ -282,6 +269,7 @@ function appendPage(focus = false) {
 }
 
 function renderResults() {
+    if (loadedDay !== day) return;
     const terms = normalize($("film-search").value).split(" ").filter(Boolean);
     filtered = data.movies.flatMap(movie => {
         if (selectedFilm ? !matchesIdentity(movie, selectedFilm) : !terms.every(term => movie.search.includes(term))) return [];
@@ -295,15 +283,18 @@ function renderResults() {
     $("count").textContent = `Filmy: ${number.format(filtered.length)} · Seanse: ${number.format(count)}`;
     $("cinema-count").textContent = selectedCinemas.size === cinemas.length
         ? "Wszystkie kina" : `${selectedCinemas.size} z ${cinemas.length}`;
-    const uncertain = data.dates.some(date => (day === "all" || date.date === day)
-        && date.cinemas.some(cinema => selectedCinemas.has(cinema.cinema_id)
-            && !["verified", "elapsed_retained"].includes(cinema.verification)));
-    $("data-note").hidden = !uncertain;
-    $("data-note").textContent = uncertain ? "Część repertuaru nie ma aktualnego potwierdzenia." : "";
+    const uncertain = data.dates.filter(d => day === "all" || d.date === day).flatMap(d => {
+        const names = d.cinemas.filter(c => selectedCinemas.has(c.cinema_id)
+            && !["verified", "elapsed_retained"].includes(c.verification))
+            .map(c => cinemas.find(v => v.id === c.cinema_id)?.name ?? c.cinema_id);
+        return names.length ? [labelDate.format(new Date(d.date)) + " · " + names.join(", ")] : [];
+    });
+    $("data-note").hidden = !uncertain.length;
+    $("data-note").textContent = uncertain.length ? "Niepotwierdzony repertuar: " + uncertain.join(" / ") : "";
     $("results").replaceChildren();
     rendered = 0;
     if (!count) {
-        $("results").innerHTML = `<div class="empty"><strong>Brak pasujących seansów</strong>
+        $("results").innerHTML = `<div class="empty"><strong>${uncertain.length ? "Brak potwierdzenia dla części kin" : "Brak pasujących seansów"}</strong>
             <p>${selectedCinemas.size ? "Spróbuj zmienić datę lub tytuł." : "Wybierz co najmniej jedno kino."}</p></div>`;
     }
     appendPage();
@@ -317,20 +308,26 @@ function renderCinemas() {
         : '<p class="film-meta">Nie znaleziono kina.</p>';
 }
 
-function changeDay(value) {
+function changeDay(value, redirected = false) {
     day = value;
+    markDay();
+    refreshProgramme(false, redirected);
+}
+
+function markDay() {
     $("date-select").value = day;
     $("dates").querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", String(button.value === day)));
-    renderResults();
 }
 
 function renderDates() {
-    const isCurrent = data.dates[0].date === dateKey.format(new Date());
-    const labels = data.dates.map(({ date }, index) => ({
+    const tomorrow = new Date(today());
+    tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
+    const labels = data.dates.map(({ date }) => ({
         value: date,
-        label: isCurrent && index < 2 ? `${index === 0 ? "Dziś" : "Jutro"} · ${labelDate.format(new Date(date))}`
+        label: date === today() || date === dateKey.format(tomorrow) ? `${date === today() ? "Dziś" : "Jutro"} · ${labelDate.format(new Date(date))}`
             : labelDate.format(new Date(date)),
     }));
+    if (!labels.length && day !== "all") labels.push({value:day, label:labelDate.format(new Date(day))});
     const all = { value: "all", label: "Wszystkie daty" };
     $("dates").innerHTML = [...labels.slice(0, 4), all].map(({ value, label }) =>
         `<button type="button" value="${text(value)}" aria-pressed="false">${text(label)}</button>`).join("");
@@ -397,42 +394,50 @@ function openUpcoming() {
 }
 
 function releaseLabel(item) {
-    return item.display_release_date
+    return Number.isFinite(Date.parse(item.display_release_date))
         ? `${item.release_scope === "poland" ? "Polska" : "Data międzynarodowa"} · ${releaseDate.format(new Date(item.display_release_date))}` : "";
 }
 
-async function openFilm(index) {
+function openFilm(index) {
     const { item, kind } = shelfItems[index];
-    await freshRatings(item.tmdb_id);
     const meta = summary(item.film, data.movies.filter(movie => matchesIdentity(movie, item)).flatMap(movie => movie.screenings));
     const details = facts(item.film ?? { original_title: item.original_title, tmdb_id: item.tmdb_id }, item.title);
-    const hasScreenings = data.movies.some(movie => matchesIdentity(movie, item)
+    const hasScreenings = loadedDay !== "all" || data.movies.some(movie => matchesIdentity(movie, item)
         && movie.screenings.some(screening => !hasStarted(screening)));
     const release = releaseLabel(item);
     showDialog(item.title, `<div class="dialog-film">${poster(item.poster_url, item.title)}<div>
         ${meta ? `<p class="film-meta">${meta}</p>` : ""}
         ${release ? `<p class="film-meta">${release}</p>` : ""}
-        ${details}
+        <div id="dialog-facts">${details}</div>
         ${kind === 'popular' && item.unavailable_seats != null ? `<p class="ranking-value">${number.format(item.unavailable_seats)} niedostępnych miejsc · ostatnie 7 dni</p>` : ''}
         </div></div>
         <div class="dialog-actions">${hasScreenings ? `<button type="button" data-find="${index}">Pokaż seanse filmu</button>` : ""}
         <a href="${text(alertUrl)}" target="_blank" rel="noopener noreferrer">Ustaw powiadomienie e-mail ↗</a></div>
         ${kind === "upcoming" ? '<button class="text-button" type="button" data-back>Wróć do zapowiedzi</button>' : ""}`);
+    updateDialog(item.film ?? {original_title:item.original_title, tmdb_id:item.tmdb_id}, item.title);
 }
 
-async function openProgrammeFilm(index) {
+function updateDialog(film, title) {
+    const target = $("dialog-facts");
+    freshRatings(film?.tmdb_id).then(changed => {
+        if (!changed || !target.isConnected || !$("film-dialog").open) return;
+        target.innerHTML = facts(film, title);
+        loadHistograms(target);
+    });
+}
+
+function openProgrammeFilm(index) {
     const movie = data.movies[index];
     if (!movie) return;
-    await freshRatings(movie.film?.tmdb_id);
     showDialog(movie.title, `<div class="dialog-film">${poster(movie.poster_url, movie.title)}<div>
-        <p class="film-meta">${summary(movie.film, movie.screenings)}</p>${facts(movie.film, movie.title)}
+        <p class="film-meta">${summary(movie.film, movie.screenings)}</p><div id="dialog-facts">${facts(movie.film, movie.title)}</div>
         </div></div><div class="dialog-actions"><button type="button" data-programme-find="${index}">Pokaż seanse filmu</button>
         <a href="${text(alertUrl)}" target="_blank" rel="noopener noreferrer">Powiadomienie e-mail</a></div>`);
+    updateDialog(movie.film, movie.title);
 }
 
 function bindControls() {
-    $("refresh-data").disabled = false;
-    $("refresh-data").addEventListener('click', () => refreshProgramme(true));
+    if (matchMedia("(max-width: 640px)").matches) document.querySelector(".filter-panel").open = false;
     $("results").addEventListener("click", event => {
         const button = event.target.closest("button[data-movie]");
         if (button) openProgrammeFilm(Number(button.dataset.movie));
@@ -444,7 +449,7 @@ function bindControls() {
             const movie = data.movies[Number(button.dataset.movie)];
             await freshRatings(movie.film?.tmdb_id);
             if (!details.isConnected || !details.open) return;
-            details.innerHTML = '<summary>Informacje o filmie</summary>' + facts(movie.film, movie.title);
+            details.querySelector(".inline-facts").innerHTML = facts(movie.film, movie.title);
             loadHistograms(details);
         }
         applyPending();
@@ -482,7 +487,7 @@ function bindControls() {
         $("cinema-search").value = "";
         $("hide-started").checked = true;
         selectAll();
-        changeDay(data.dates[0].date);
+        changeDay(data.dates[0]?.date ?? today());
     });
     $("more").addEventListener("click", () => appendPage(true));
     $("discovery").addEventListener("click", event => {
@@ -526,78 +531,201 @@ function bindControls() {
     document.addEventListener("error", event => {
         if (event.target.matches?.(".poster img")) event.target.remove();
     }, true);
-    if (matchMedia("(max-width: 640px)").matches) document.querySelector(".filter-panel").open = false;
 }
 
-async function init() {
-    try {
-        const response = await fetch("snapshot.json", { cache: "no-store" });
-        const fallback = response.ok ? await response.json() : null;
-        const hasFallback = Boolean(fallback?.dates.length);
-        refreshing = true;
-        if (hasFallback) {
-            applyProgramme(fallback, true);
-            bindControls();
-            $("refresh-data").disabled = true;
-            $("preview-note").innerHTML = `<strong>Łączenie z serwerem</strong><span>Ostatni zapis: ${stamp.format(new Date(data.as_of))}</span>`;
-        }
-        try {
-            const next = await liveProgramme(fallback?.ratings ?? {});
-            liveMode = true;
-            if (hasFallback && readingDetails()) pendingProgramme = next;
-            else applyProgramme(next, !hasFallback);
-            if (!hasFallback) bindControls();
-        } catch (error) {
-            if (!hasFallback) throw error;
-            $("preview-note").innerHTML = `<strong>Zapis offline</strong><span>Dane z ${stamp.format(new Date(data.as_of))}</span>`;
-        }
-        refreshing = false;
-        $("refresh-data").disabled = false;
-        setInterval(refreshProgramme, 300_000);
-    } catch (error) {
-        console.error(error);
-        $("preview-note").textContent = "Prototyp · brak zapisanej migawki";
-        $("count").textContent = "Nie udało się wczytać repertuaru.";
-        $("results").innerHTML = '<div class="empty"><p>Uruchom podgląd przez lokalny serwer z plikiem snapshot.json.</p><button id="retry" type="button">Odśwież stronę</button></div>';
-        $("retry").addEventListener("click", () => location.reload());
+const today = () => dateKey.format(new Date());
+let observedDate = today();
+let generation = 0;
+let loadedDay;
+let discovery;
+const ratings = {};
+
+async function readProgramme(url, cache) {
+    const response = await fetch(url, {cache});
+    if (!response.ok) throw new Error("Programme unavailable");
+    const result = await response.json();
+    if (!Number.isFinite(Date.parse(result.as_of)) || !Array.isArray(result.dates)
+        || !Array.isArray(result.movies) || !Array.isArray(result.cinemas)
+        || !result.cinemas.every(c => c.id && c.name)
+        || !result.dates.every(d => /^\d{4}-\d{2}-\d{2}$/.test(d.date) && Number.isFinite(Date.parse(d.date))
+            && Array.isArray(d.cinemas) && d.cinemas.every(c => c?.cinema_id))) {
+        throw new Error("Invalid programme");
     }
+    const first = today();
+    const end = new Date(first);
+    end.setUTCDate(end.getUTCDate()+6);
+    result.dates = result.dates.filter(d => d.date >= first && d.date <= dateKey.format(end))
+        .sort((a,b) => a.date.localeCompare(b.date));
+    const dates = new Set(result.dates.map(d => d.date));
+    for (const movie of result.movies) {
+        if (typeof movie.title !== "string") throw new Error("Missing title");
+        if (!movie.screenings.every(s => s?.cinema_id && s.cinema_name && Number.isFinite(Date.parse(s.starts_at))
+            && (!s.tags || Array.isArray(s.tags)))) throw new Error("Invalid screening");
+        movie.search = normalize([movie.title, movie.film?.original_title, ...(movie.title_variants ?? [])].join(" "));
+        movie.screenings = movie.screenings.map(s => ({...s,start:new Date(s.starts_at),day:dateKey.format(new Date(s.starts_at))}))
+            .filter(s => dates.has(s.day)).sort((a,b) => a.start-b.start);
+    }
+    return result;
 }
 
-function applyProgramme(next, initial = false) {
+function applyProgramme({next, live, selected}) {
     pendingProgramme = null;
+    const active = document.activeElement;
+    const parent = active.closest("#dates, #cinemas, #results, #discovery");
+    const article = active.closest("article");
+    const focusIndex = article ? [...article.querySelectorAll("button,summary")].indexOf(active) : -1;
+    const x = scrollX, y = scrollY;
+    const limit = loadedDay === selected ? rendered : 0;
     const allSelected = !selectedCinemas || selectedCinemas.size === cinemas.length;
-    data = next;
-    const dates = new Set(data.dates.map(d => d.date));
+    const shelves = data && $("discovery").contains(active) ? data.discovery : discovery ?? data?.discovery ?? [];
+    const redraw = data?.discovery !== shelves;
+    if (!data) bindControls();
+    data = {...next, discovery:shelves, ratings};
+    liveMode = live;
+    loadedDay = day = selected;
     cinemas = data.cinemas.sort((a,b) => collator.compare(a.name,b.name));
     selectedCinemas = allSelected ? new Set(cinemas.map(c => c.id))
         : new Set([...selectedCinemas].filter(id => cinemas.some(c => c.id === id)));
     data.movies.sort((a,b) => collator.compare(a.title,b.title));
-    for (const movie of data.movies) {
-        movie.search = normalize([movie.title,movie.film?.original_title,...movie.title_variants].join(' '));
-        movie.screenings = movie.screenings.map(s => ({...s,start:new Date(s.starts_at),day:dateKey.format(new Date(s.starts_at))}))
-            .filter(s => dates.has(s.day)).sort((a,b) => a.start-b.start);
+    if (redraw) renderShelves();
+    renderDates();
+    renderCinemas();
+    markDay();
+    renderResults();
+    while (rendered < limit && rendered < filtered.length) appendPage();
+    if (parent && !active.isConnected) {
+        const replacement = article
+            ? [...parent.querySelectorAll("article")].find(a => a.dataset.id === article.dataset.id)
+                ?.querySelectorAll("button,summary")[focusIndex]
+            : [...parent.querySelectorAll("button,input")].find(el => el.value === active.value
+                && el.getAttribute("aria-label") === active.getAttribute("aria-label"));
+        (replacement ?? $("film-search")).focus({preventScroll:true});
     }
-    renderShelves(); renderDates(); renderCinemas();
-    changeDay(initial || (day !== 'all' && !dates.has(day)) ? data.dates[0].date : day);
-    $("preview-note").innerHTML = `<strong>${liveMode ? 'Dane z serwera' : 'Zapis offline'} · ${data.dates.length} dni</strong><span>${liveMode ? 'Odczyt' : 'Zapis'} ${stamp.format(new Date(data.as_of))}${liveMode ? ' · aktualizacja co 5 min' : ''}</span>`;
+    window.scrollTo(x,y);
+    $("preview-note").textContent = (live ? "Dane z serwera · " : "Zapis offline · ")
+        + stamp.format(new Date(data.as_of)) + (live ? " · aktualizacja co 5 min" : "");
 }
 
-async function refreshProgramme(force = false) {
-    if (refreshing || (!force && (document.hidden || readingDetails()))) return;
-    refreshing = true;
+function present(next, live, selected) {
+    const update = {next, live, selected};
+    if (readingDetails()) pendingProgramme = update;
+    else applyProgramme(update);
+}
+
+function initialDay(next, selected) {
+    if (selected === "all" || !next.dates.length || readingDetails()) return selected;
+    const current = next.dates.find(d => d.date === selected);
+    if (!current) return next.dates[0].date;
+    if (selected !== today() || !$("hide-started").checked
+        || current.cinemas.some(c => !["verified", "elapsed_retained"].includes(c.verification))
+        || next.movies.some(m => m.screenings.some(s => s.day === selected && !hasStarted(s)))) return selected;
+    return next.dates.find(d => d.date > selected && d.stored_screenings > 0)?.date ?? selected;
+}
+
+async function refreshProgramme(force = false, redirected = false) {
+    const request = ++generation;
+    pendingProgramme = null;
+    const selected = day;
+    const query = "?date=" + encodeURIComponent(selected);
     $("refresh-data").disabled = true;
-    $("refresh-data").textContent = 'Odczyt danych…';
+    $("refresh-data").textContent = "Odczyt danych…";
+    if (loadedDay !== selected) {
+        loadedDay = undefined;
+        $("count").textContent = "Wczytywanie repertuaru…";
+        $("results").replaceChildren();
+        $("more").hidden = $("data-note").hidden = true;
+    }
+    let received = false;
+    let savedExpired = false;
+    const saved = loadedDay === selected ? Promise.resolve(null) : readProgramme("snapshot.json"+query, "no-store").then(next => {
+        if (request !== generation) return;
+        savedExpired = !next.dates.length;
+        if (savedExpired) {
+            if (!data) $("preview-note").textContent = "Zapis wygasł · łączenie z serwerem…";
+            return;
+        }
+        for (const [key, values] of Object.entries(next.ratings ?? {})) {
+            if (!ratingsFetchedAt.has(Number(key))) ratings[key] = validRatings(values);
+        }
+        if (!discovery && validShelves(next.discovery)) discovery = next.discovery;
+        if (received) {
+            if (data) updateBadges();
+            applyDiscovery();
+            return;
+        }
+        if (loadedDay !== selected && (selected === "all" || next.dates.some(d => d.date === selected))) {
+            present(next, false, selected);
+        }
+        return next;
+    }).catch(() => null);
     try {
-        const next = await liveProgramme(data.ratings);
-        liveMode = true;
-        applyProgramme(next);
+        const next = await readProgramme("/preview/programme"+query, force ? "reload" : "default");
+        if (request !== generation) return;
+        received = true;
+        if (!redirected && request === 1 && !$("film-search").value) {
+            const preferred = initialDay(next, selected);
+            if (preferred !== selected) return changeDay(preferred, true);
+        }
+        present(next, true, selected);
     } catch {
-        $("preview-note").innerHTML = `<strong>Brak nowego odczytu</strong><span>Ostatnie dane: ${stamp.format(new Date(data.as_of))}</span>`;
+        const fallback = await saved;
+        if (request !== generation) return;
+        if (!redirected && fallback && (request === 1 || !data)) {
+            const preferred = initialDay(fallback, selected);
+            if (preferred !== selected) return changeDay(preferred, true);
+        }
+        if (loadedDay === selected) {
+            $("preview-note").textContent = (liveMode ? "Brak nowego odczytu · " : "Zapis offline · ")
+                + stamp.format(new Date(data.as_of));
+        } else {
+            $("preview-note").textContent = savedExpired ? "Zapis wygasł · brak połączenia" : "Brak połączenia z serwerem";
+            $("count").textContent = "Nie udało się wczytać repertuaru. Odśwież dane.";
+        }
     } finally {
-        refreshing = false;
-        $("refresh-data").disabled = false;
-        $("refresh-data").textContent = 'Odśwież dane';
+        if (request === generation) {
+            $("refresh-data").disabled = false;
+            $("refresh-data").textContent = "Odśwież dane";
+        }
     }
 }
 
-init();
+function validShelves(lists) {
+    return Array.isArray(lists) && lists.every(s => Array.isArray(s.items)
+        && s.items.every(item => typeof item.title === "string"));
+}
+
+function applyDiscovery() {
+    if (data && discovery && data.discovery !== discovery && !readingDetails()
+        && !$("discovery").contains(document.activeElement)) {
+        data.discovery = discovery;
+        renderShelves();
+    }
+}
+
+async function refreshDiscovery() {
+    try {
+        const {lists} = await api("discovery");
+        if (!validShelves(lists)) return;
+        discovery = lists;
+        applyDiscovery();
+    } catch { /* Optional lists may be unavailable. */ }
+}
+
+function checkDate() {
+    if (document.hidden || readingDetails() || today() === observedDate) return;
+    observedDate = today();
+    changeDay(day === "all" || day >= observedDate ? day : observedDate);
+}
+
+day = observedDate;
+$("refresh-data").addEventListener("click", () => { refreshProgramme(true); refreshDiscovery(); });
+refreshProgramme();
+refreshDiscovery();
+document.addEventListener("visibilitychange", checkDate);
+setInterval(checkDate, 15_000);
+setInterval(() => {
+    if (!document.hidden && !readingDetails() && !$("refresh-data").disabled) {
+        refreshProgramme(true);
+        refreshDiscovery();
+    }
+}, 300_000);

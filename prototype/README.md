@@ -1,6 +1,6 @@
 # Live desktop prototype
 
-Run from the repository root with the existing authorized SSH key:
+Run from the repository root with the project environment active (including Warsaw timezone data) and the existing authorized SSH key.
 
 ```powershell
 python prototype/serve_preview.py --port 8767
@@ -12,10 +12,13 @@ read-only public API routes through existing SSH command access. No server API,
 SSH forwarding, firewall or authentication settings are changed. Other API paths
 and write methods are unavailable. Host/key can be specified with `--host` and `-i`.
 
-The page immediately displays the last saved programme with its timestamp, then
-connects to the VPS public API. The seven-day programme, prices, seat observations
-and discovery lists refresh every five minutes while the tab is visible and
-no detail panel is being read. “Odśwież dane” requests a new read immediately.
+The browser requests today's Warsaw listings from the saved copy and live API in
+parallel. The bridge slices the saved week by date and reads the selected day
+from the API in one SSH session, pinning pagination to a snapshot and grouping
+revision. Both responses use gzip. The live day is private-cacheable for 60 seconds.
+All dates and film-wide searches load the week on demand. The current view and
+discovery lists refresh independently every five minutes while the tab is visible
+and no detail panel is being read. “Odśwież dane” requests a new read immediately.
 Date, title and cinema filters are retained. Film details read stored ratings
 on opening (five-minute per-film browser cache). Reading does not trigger cinema
 or ratings scraping. Provider observation/check timestamps remain visible.
@@ -42,3 +45,16 @@ Filmweb distributions, separate ticket/online fees, availability and booking lin
 Unknown or expired prices show “Sprawdź cenę”. The email button retains the existing
 Google Form; no booking or notification submission is made by viewing this page.
 This remains a local design prototype, not a public-site deployment.
+
+## Browser checks
+
+Run the optional suite separately from backend CI. Install Chromium once if needed.
+Set CHROMIUM_PATH to use an existing compatible executable instead.
+
+```powershell
+uv run --no-project --with playwright playwright install chromium
+uv run --no-project --with playwright python prototype/check_browser.py -v
+```
+
+All browser traffic is intercepted. The fixtures need no SSH key or saved week.
+See the [Phase C measurements and remaining checks](../docs/preview-review-2026-12-13.md).

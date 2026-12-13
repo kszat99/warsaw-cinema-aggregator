@@ -5,7 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 
-REMOTE = r'''
+PROGRAMME = r'''
 import json,sys
 from datetime import datetime,timedelta
 from urllib.parse import urlencode
@@ -18,7 +18,9 @@ def read(path, **query):
     if query:url+='?'+urlencode(query)
     with urlopen(url,timeout=30) as response:return json.load(response)
 
-page=read('movies',limit=50)
+query={} if SELECTED=='all' else {'date':SELECTED}
+page=read('movies',limit=50,**query)
+revision=page['grouping_revision']
 snapshot=page['snapshot']
 if not snapshot:raise RuntimeError('No published programme')
 dates=read('dates',snapshot_id=snapshot['id'])
@@ -26,7 +28,7 @@ today=datetime.now(ZoneInfo('Europe/Warsaw')).date()
 allowed={str(today+timedelta(days=i)) for i in range(DAYS)}
 dates['dates']=[day for day in dates['dates'] if day['date'] in allowed]
 catalogue=read('cinemas')
-discovery=read('discovery')
+offset=0
 movies=[]
 while True:
     for movie in page['movies']:
@@ -39,7 +41,16 @@ while True:
                 screening['availability']={key:availability[key] for key in ('capability','booking_status','last_counts','latest_valid','freshness')}
         movies.append(movie)
     if page['next_offset'] is None:break
-    page=read('movies',limit=50,offset=page['next_offset'],snapshot_id=snapshot['id'],grouping_revision=page['grouping_revision'])
+    if not offset < page['next_offset'] <= 5000:raise RuntimeError('Invalid page offset')
+    offset=page['next_offset']
+    page=read('movies',limit=50,offset=offset,snapshot_id=snapshot['id'],grouping_revision=revision,**query)
+    if page['snapshot']['id']!=snapshot['id'] or page['grouping_revision']!=revision:
+        raise RuntimeError('Programme changed during pagination')
+result=dict(as_of=dates['as_of'],snapshot=snapshot,dates=dates['dates'],cinemas=catalogue['cinemas'],movies=movies)
+'''
+
+REMOTE = "SELECTED='all'\n" + PROGRAMME + r'''
+discovery=read('discovery')
 
 candidates={m['film']['tmdb_id'] for m in movies if m.get('film') and m['film'].get('tmdb_id')}
 for shelf in discovery['lists']:
@@ -52,7 +63,7 @@ for index,identity in enumerate(sorted(candidates),1):
     except Exception:errors.append(identity)
     if index%25==0:print(f'Read stored ratings: {index}/{len(candidates)}',file=sys.stderr,flush=True)
 if not movies:raise RuntimeError('No films in requested week; previous snapshot retained')
-json.dump(dict(as_of=dates['as_of'],snapshot=snapshot,dates=dates['dates'],cinemas=catalogue['cinemas'],discovery=discovery['lists'],movies=movies,ratings=ratings,rating_errors=errors,rating_unavailable=unavailable,preview_days=DAYS),sys.stdout,ensure_ascii=False,separators=(',',':'))
+json.dump(dict(**result,discovery=discovery['lists'],ratings=ratings,rating_errors=errors,rating_unavailable=unavailable,preview_days=DAYS),sys.stdout,ensure_ascii=False,separators=(',',':'))
 '''
 
 
