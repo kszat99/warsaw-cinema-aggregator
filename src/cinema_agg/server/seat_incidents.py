@@ -10,7 +10,7 @@ from sqlalchemy import Connection, text
 from .elektronik_probe import SALES_ENDED_MESSAGE
 from .multikino_probe import SOLD_OUT_ERROR_HTML
 from .schedule_changes import WARSAW
-from .seat_providers import EXPECTED_CUTOFF_OUTCOMES, cinema_name
+from .seat_providers import EXPECTED_CUTOFF_OUTCOMES, OFFSETS, cinema_name
 
 
 def classify_saved_availability(row: Any) -> dict[str, Any]:
@@ -102,28 +102,58 @@ def classify_saved_availability(row: Any) -> dict[str, Any]:
     return result
 
 
-def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
+def classification(incident: dict[str, Any], now: int) -> str:
+    """One current state for the terminal, summary and notification evaluator."""
+    for flag in ("tracking_excluded", "schedule_changed", "expected_cutoff"):
+        if incident.get(flag):
+            return flag
+    if incident.get("recovery"):
+        return "recovered"
+    if incident["starts_at_ms"] < now:
+        return "historical_missing_snapshot"
+    for flag in ("verification_pending", "retry_pending"):
+        if incident.get(flag):
+            return flag
+    return "active"
+
+
+def incidents(
+    connection: Connection, now: int, *, since: int | None = None
+) -> list[dict[str, Any]]:
+    # Identify candidate events using the attempt index. Replay the entire event
+    # so a window boundary never changes a fingerprint or hides a prior success.
+    offsets = [offset for values in OFFSETS.values() for offset in values]
+    earliest = 0 if since is None else since - (max(offsets) - min(offsets)) * 60_000
+    # SQLite otherwise reorders these joins to scan every observation in
+    # timestamp order. Drive indexed lookups from the small failure set.
     rows = connection.execute(
         text(
-            "WITH failed_events AS ("
+            "WITH failures AS ("
+            "SELECT job_id FROM seat_observations "
+            "WHERE attempted_at_ms BETWEEN :earliest AND :now "
+            "AND outcome NOT IN ('success','availability_only','closed','running') "
+            # Revisit old queued transitions even after a long evaluator outage.
+            "UNION SELECT o.job_id FROM alert_state a JOIN seat_observations o "
+            "ON o.id=substr(a.fingerprint,6) WHERE a.fingerprint LIKE 'seat:%' "
+            "AND a.state NOT IN ('resolved','superseded') AND o.attempted_at_ms<=:now"
+            "), failed_events AS ("
             "SELECT DISTINCT j.provider,j.provider_cinema,j.cinema_event,"
-            "j.starts_at_ms "
-            "FROM seat_observations o JOIN seat_jobs j ON j.id=o.job_id "
-            "WHERE j.purpose='scheduled' AND o.attempted_at_ms<=:now "
-            "AND o.outcome NOT IN ('success','availability_only','closed','running')) "
+            "j.starts_at_ms FROM failures f CROSS JOIN seat_jobs j ON j.id=f.job_id "
+            "WHERE j.purpose='scheduled') "
             "SELECT j.provider,j.cinema_id,j.provider_cinema,"
             "j.cinema_event,j.starts_at_ms,j.title,"
             "j.id AS job_id,j.offset_minutes,"
             "o.id,o.attempted_at_ms,o.finished_at_ms,o.outcome,o.available,"
             "o.unavailable,o.capacity,o.http_status,o.diagnostics_json "
-            "FROM failed_events e JOIN seat_jobs j ON j.provider=e.provider "
+            "FROM failed_events e CROSS JOIN seat_jobs j ON j.provider=e.provider "
             "AND j.provider_cinema=e.provider_cinema AND j.cinema_event=e.cinema_event "
             "AND j.starts_at_ms=e.starts_at_ms "
-            "JOIN seat_observations o ON o.job_id=j.id WHERE j.purpose='scheduled' "
+            "CROSS JOIN seat_observations o ON o.job_id=j.id "
+            "WHERE j.purpose='scheduled' "
             "AND o.outcome!='running' AND o.attempted_at_ms<=:now "
             "ORDER BY o.attempted_at_ms,o.id"
         ),
-        {"now": now},
+        {"now": now, "earliest": earliest},
     ).mappings()
     result: list[dict[str, Any]] = []
     active: dict[tuple[str, str, str, int], dict[str, Any]] = {}
@@ -201,6 +231,26 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
         active[key]["last_outcome"] = row["outcome"]
         active[key]["last_http_status"] = row["http_status"]
         active[key]["last_diagnostics_json"] = row["diagnostics_json"]
+    if since is not None:
+        outstanding = set(
+            connection.execute(
+                text(
+                    "SELECT fingerprint FROM alert_state "
+                    "WHERE fingerprint LIKE 'seat:%' "
+                    "AND state NOT IN ('resolved','superseded')"
+                )
+            ).scalars()
+        )
+        result = [
+            i
+            for i in result
+            if i["starts_at_ms"] >= since
+            or i["last_failure_ms"] >= since
+            or (i["recovery"] and i["recovery"]["attempted_at_ms"] >= since)
+            or i["fingerprint"] in outstanding
+        ]
+    if not result:
+        return []
     removals = {
         row["job_id"]: dict(row)
         for row in connection.execute(
@@ -330,6 +380,7 @@ def incidents(connection: Connection, now: int) -> list[dict[str, Any]]:
                 if request["outcome"] == "accepted" and not incident["schedule_changed"]
                 else request["outcome"] or request["state"]
             )
+        incident["classification"] = classification(incident, now)
     return result
 
 

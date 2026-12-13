@@ -466,6 +466,7 @@ def health(path: Path, now: int) -> dict[str, Any]:
                 ).mappings()
             ]
         coverage = dict(scheduled=len(near), displayable=0, stale=0, stale_over_30m=0)
+        stale_quotes = []
         for row in near:
             quote = view(row, now)
             coverage["displayable"] += int(quote.amount_grosz is not None)
@@ -485,6 +486,21 @@ def health(path: Path, now: int) -> dict[str, Any]:
                 }
             ):
                 coverage["stale"] += 1
+                stale_quotes.append(
+                    {
+                        k: row[k]
+                        for k in (
+                            "cinema_id",
+                            "title",
+                            "starts_at_ms",
+                            "provider",
+                            "outcome",
+                            "reason",
+                            "checked_at_ms",
+                            "next_attempt_ms",
+                        )
+                    }
+                )
                 expiry = fresh_until(
                     row["provider"], row["starts_at_ms"], row["checked_at_ms"]
                 )
@@ -528,6 +544,7 @@ def health(path: Path, now: int) -> dict[str, Any]:
             "cinemas": counts,
             "errors": errors,
             "next24h": coverage,
+            "stale_quotes": stale_quotes,
             "freshness_attention": freshness_attention,
         }
     finally:

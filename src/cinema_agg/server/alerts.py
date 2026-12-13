@@ -23,6 +23,7 @@ from .pilot_health import (
     report,
     safe_label,
 )
+from .seat_incidents import classification
 from .seat_providers import cinema_name
 from .settings import Settings
 
@@ -251,22 +252,22 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
     ):
         current.remove("jobs_with_stale_source")
     screening_incidents = {i["fingerprint"]: i for i in data.get("seat_incidents", [])}
-    current.update(
-        k
-        for k, i in screening_incidents.items()
-        if not i["recovery"]
-        and not i.get("expected_cutoff")
-        and not i.get("schedule_changed")
-        and not i.get("verification_pending")
-        and not i.get("tracking_excluded")
-    )
+    states = {key: classification(i, now) for key, i in screening_incidents.items()}
+    current.update(key for key, state in states.items() if state == "active")
     engine = database_engine(path, readonly=False)
     try:
         with engine.begin() as conn:
             require_schema(conn)
             previous = {
                 r["fingerprint"]: dict(r)
-                for r in conn.execute(text("SELECT * FROM alert_state")).mappings()
+                for r in conn.execute(
+                    text(
+                        "SELECT * FROM alert_state WHERE fingerprint NOT LIKE 'seat:%' "
+                        "OR state NOT IN ('resolved','superseded') "
+                        "OR fingerprint IN (SELECT value FROM json_each(:recent))"
+                    ),
+                    {"recent": json.dumps(list(states))},
+                ).mappings()
             }
             # Retire the old aggregate; never call age-out a screening recovery.
             conn.execute(
@@ -278,6 +279,23 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
             previous.pop("seat_errors_in_window", None)
             for issue in sorted(current | previous.keys() | screening_incidents.keys()):
                 old = previous.get(issue)
+                if (
+                    issue.startswith("seat:")
+                    and old
+                    and old["state"] in {"resolved", "superseded"}
+                    and issue not in current
+                ):
+                    continue
+                if issue.startswith("seat:") and issue not in states:
+                    # Absence of evidence is never a successful observation.
+                    conn.execute(
+                        text(
+                            "UPDATE alert_state SET state='verification_pending' "
+                            "WHERE fingerprint=:fp"
+                        ),
+                        {"fp": issue},
+                    )
+                    continue
                 active = issue in current
                 state = old["state"] if old else "resolved"
                 evidence = json.loads(old["evidence"] or "{}") if old else {}
@@ -305,43 +323,28 @@ def evaluate_alerts(path: Path, now: int, settings: Settings) -> None:
                         state = "resolved"
                 if issue in screening_incidents:
                     incident = screening_incidents[issue]
-                    if incident.get("schedule_changed"):
-                        state = "resolved"
-                        evidence["resolution"] = "schedule_changed"
-                    elif incident.get("verification_pending"):
+                    kind = states[issue]
+                    if kind == "retry_pending":
+                        state = (
+                            "open"
+                            if old and old["last_notified_ms"]
+                            else "verification_pending"
+                        )
+                    elif kind == "verification_pending":
                         state = "verification_pending"
-                    if incident.get("expected_cutoff"):
-                        # Policy retirement is not a successful seat recovery.
+                    elif kind == "recovered":
+                        if not old or not old["last_notified_ms"]:
+                            state = "resolved"
+                    elif kind != "active":
                         state = "resolved"
-                        evidence["resolution"] = "expected_cutoff"
-                    if incident.get("tracking_excluded"):
-                        state = "resolved"
-                        evidence["resolution"] = "external_ticketing"
-                    if incident.get("retry_pending") and (
-                        not old or old["last_notified_ms"] == 0
-                    ):
-                        state = "verification_pending"
-                    if (
-                        old is None
-                        and incident["recovery"]
-                        and not incident.get("tracking_excluded")
-                        and not incident.get("expected_cutoff")
-                        and not incident.get("schedule_changed")
-                    ):
-                        # A brief failure recovered before any notification: history
-                        # only.
-                        state = "resolved"
-                    if (
-                        incident.get("recovery")
-                        and old
-                        and old["last_notified_ms"] == 0
-                    ):
-                        state = "resolved"
-                    if not incident.get("recovery") and incident["starts_at_ms"] < now:
-                        # Age-out is not recovery; leave evidence, never send a fake
-                        # clear.
-                        state = "resolved"
-                        evidence["resolution"] = "historical_missing_snapshot"
+                        evidence["resolution"] = (
+                            "external_ticketing"
+                            if kind == "tracking_excluded"
+                            else kind
+                        )
+                    if state == "resolved" and not old and kind == "recovered":
+                        # Raw observations retain the complete episode.
+                        continue
                     evidence["screening_incident"] = incident
                 transition = old is None or state != old["state"]
                 if state in {"pending_open", "pending_resolved"}:

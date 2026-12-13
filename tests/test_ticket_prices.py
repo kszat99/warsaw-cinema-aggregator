@@ -987,6 +987,9 @@ def test_stale_price_coverage_triggers_health_even_with_fresh_worker(dataset):
     result = prices.health(path, NOW)
     assert result["status"] == "attention" and result["freshness_attention"]
     assert result["next24h"]["stale_over_30m"] == 3
+    assert len(result["stale_quotes"]) == 3
+    assert all(row["checked_at_ms"] == NOW - 2 * prices.DAY for row in result["stale_quotes"])
+    assert "booking_url" not in result["stale_quotes"][0]
     engine.dispose()
 
 

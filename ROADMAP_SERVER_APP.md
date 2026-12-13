@@ -1,6 +1,6 @@
 # Warsaw Cinema Aggregator — Server App Roadmap
 
-Updated 2026-12-12 · **Next step — reconcile health reports with operational alerts.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
+Updated 2026-12-13 · **Next step — debug first load and refresh in the live preview.** The VPS collects schedules for 24 venues and runs automatic seat or booking checks for 20. Luna and some Elektronik events expose booking availability only. The [local prototype](prototype/README.md) already reads the VPS API through a loopback-only SSH bridge. The [public site](https://kszat99.github.io/warsaw-cinema-aggregator/) still uses a separate Windows refresh and GitHub Pages deployment.
 
 ## Resume here
 
@@ -17,11 +17,11 @@ Follow A–F below for current priorities. Section 11 retains the original engin
 
 ### B. Make current health actionable
 
-- [ ] Recheck Wisła's December 12 missing listing against subsequent refreshes and prior evening patterns. Keep retained listings unconfirmed until evidence supports a change. Check the stale price and the December 11 cluster of ratings, notification, retention and price warnings against job timings and database waits.
-- [ ] Share incident classification between health reporting and alert delivery. Separate active failures, uncertain data and historical observations. Test recovery, expected cutoff, schedule change and elapsed unrecovered events. Ageing out must never generate a false recovery.
-- [ ] Measure health query duration, payload size and lock waits as history grows. Keep the default report compact and retrieve detailed evidence on demand. Extract classification, queries and formatting incrementally with regression tests.
+- [x] Recheck Wisła's December 12 missing listing against subsequent refreshes and prior evening patterns. Keep retained listings unconfirmed until evidence supports a change. Check the stale price and the December 11 cluster of ratings, notification, retention and price warnings against job timings and database waits.
+- [x] Share incident classification between health reporting and alert delivery. Separate active failures, uncertain data and historical observations. Test recovery, expected cutoff, schedule change and elapsed unrecovered events. Ageing out must never generate a false recovery.
+- [x] Measure health query duration, payload size and lock waits as history grows. Keep the default report compact and retrieve detailed evidence on demand. Extract classification, queries and formatting incrementally with regression tests.
 
-**Done when** the operator can reconcile each active warning with its affected provider, venue, date or screening and see the delivery state. Compare before/after timings and retain historical evidence.
+[Phase B evidence](docs/health-review-2026-12-13.md) records the operational findings and measured improvements. Development changes await controlled rollout with the Phase A dependency updates. After rollout compare production read times, writer waits, alert delivery and window counts. Keep Muranów prices hidden on a time mismatch. Review recurrence before changing provider policy.
 
 ### C. Debug the existing live preview
 

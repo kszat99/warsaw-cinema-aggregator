@@ -4,6 +4,7 @@ import argparse
 import json
 import shutil
 import sqlite3
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +59,7 @@ def backup_health(folder: Path, now: int) -> dict[str, Any]:
 
 
 def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
+    started = time.monotonic()
     engine = database_engine(path, readonly=True)
     since = now - hours * 60 * MINUTE
     try:
@@ -73,7 +75,17 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
                 from .retention import backlog
 
                 retention.update(backlog(engine, now))
-            seat_incidents = incidents(db, now)
+            seat_incidents = incidents(db, now, since=since)
+            delivery = [
+                dict(row)
+                for row in db.execute(
+                    text(
+                        "SELECT fingerprint,state,last_notified_ms FROM alert_state "
+                        "WHERE state NOT IN ('resolved','superseded') "
+                        "ORDER BY fingerprint"
+                    )
+                ).mappings()
+            ]
             worker = dict(
                 db.execute(
                     text(
@@ -352,6 +364,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             ]
     finally:
         engine.dispose()
+    read_ms = round((time.monotonic() - started) * 1000, 1)
     # Decode retained evidence only after releasing the read transaction.
     for notification in notifications:
         evidence = json.loads(notification.pop("evidence") or "{}")
@@ -374,33 +387,24 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         if i.get("tracking_excluded")
         for j in i["failed_job_ids"]
     }
-    recovery_by_attempt = {
-        attempt_id: incident["recovery"]
+    by_attempt = {
+        attempt_id: incident
         for incident in seat_incidents
         for attempt_id in incident["failed_attempt_ids"]
     }
     for attempt_row in attempts:
         attempt_row.update(classify_saved_availability(attempt_row))
-        for incident in seat_incidents:
-            if attempt_row["attempt_id"] in incident["failed_attempt_ids"]:
-                attempt_row["schedule_changed"] = incident.get(
-                    "schedule_changed", False
-                )
-                attempt_row["verification_pending"] = incident.get(
-                    "verification_pending", False
-                )
-                attempt_row["tracking_excluded"] = incident.get(
-                    "tracking_excluded", False
-                )
-            if (
-                incident.get("expected_cutoff")
-                and attempt_row["attempt_id"] in incident["failed_attempt_ids"]
+        incident = by_attempt.get(attempt_row["attempt_id"])
+        if incident:
+            for flag in (
+                "schedule_changed",
+                "verification_pending",
+                "tracking_excluded",
             ):
+                attempt_row[flag] = incident.get(flag, False)
+            if incident.get("expected_cutoff"):
                 attempt_row["expected_cutoff"] = True
-        if attempt_row["attempt_id"] in recovery_by_attempt:
-            attempt_row["later_recovery"] = recovery_by_attempt[
-                attempt_row["attempt_id"]
-            ]
+            attempt_row["later_recovery"] = incident["recovery"]
     raw_outcomes = outcomes
     outcomes = dict(
         Counter(
@@ -528,14 +532,8 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         or now - heartbeat["attempted_ms"] > 25 * MINUTE
     ):
         issues.append("external_heartbeat_failed_or_stale")
-    if any(
-        not i["recovery"]
-        and not i.get("expected_cutoff")
-        and not i.get("schedule_changed")
-        and not i.get("verification_pending")
-        and not i.get("tracking_excluded")
-        for i in seat_incidents
-    ):
+    counts = Counter(i["classification"] for i in seat_incidents)
+    if counts["active"]:
         issues.append("seat_incident_open")
     if delivery_failures:
         issues.append("notification_delivery_pending")
@@ -603,15 +601,19 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         for a in attempts
     )
     failures.pop("screening_missing", None)
+    history_issues = []
     if failures or unresolved_missing:
-        issues.append("seat_errors_in_window")
+        history_issues.append("seat_errors_in_window")
     missed = sum(j["state"] == "missed" for j in eligible)
     if missed:
         issues.append("missed_jobs_in_window")
     if any(j["state"] == "identity_conflict" for j in jobs):
         issues.append("screening_identity_conflict")
-    if any(j["state"] == "stale_source" for j in eligible):
+    stale_jobs = [j for j in eligible if j["state"] == "stale_source"]
+    if any(j["starts_at_ms"] >= now for j in stale_jobs):
         issues.append("jobs_with_stale_source")
+    elif stale_jobs:
+        history_issues.append("jobs_with_stale_source")
     return {
         "providers": providers,
         "cinemas": [
@@ -644,6 +646,10 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
         "window_hours": hours,
         "status": "attention" if issues else "ok",
         "issues": issues,
+        "history_issues": history_issues,
+        "incident_counts": dict(counts),
+        "alert_delivery": delivery,
+        "timings": {"primary_read_ms": read_ms},
         "notifications": notifications,
         "notification_queue": {
             "queued": len(notifications),
@@ -719,7 +725,7 @@ def report(path: Path, now: int, hours: int = 24) -> dict[str, Any]:
             "availability_only_jobs": availability_only_jobs,
             "successful_jobs": completed,
             "closed_jobs": sum(bool(j["closed"]) for j in settled),
-            "coverage_percent": round(100 * completed / len(countable), 1)
+            "coverage_percent": round(100 * completed / len(countable), 3)
             if countable
             else None,
             "missed": missed,
@@ -1190,6 +1196,17 @@ def refresh_explanation(data: dict[str, Any]) -> list[str]:
     return lines
 
 
+def coverage_label(seats: dict[str, Any]) -> str:
+    if seats["coverage_percent"] is None:
+        return "unknown"
+    if (
+        seats["successful_jobs"] < seats["windows_finished"]
+        and seats["coverage_percent"] >= 99.995
+    ):
+        return ">99.99%"
+    return f"{seats['coverage_percent']:.2f}%"
+
+
 def render(data: dict[str, Any]) -> str:
     refresh, seats, worker, backup = (
         data[k] for k in ("refresh", "seats", "worker", "backup")
@@ -1198,7 +1215,7 @@ def render(data: dict[str, Any]) -> str:
     lines = [
         f"CINEMA PILOT: {data['status'].upper()} | last {data['window_hours']} hours",
         "All displayed times: Europe/Warsaw. "
-        "ATTENTION includes historical problems in this window.",
+        "Historical gaps are listed separately from current issues.",
         "Report generated: "
         + datetime.fromisoformat(data["generated_at"])
         .astimezone(ZoneInfo("Europe/Warsaw"))
@@ -1209,7 +1226,16 @@ def render(data: dict[str, Any]) -> str:
         "WHY THIS STATUS",
     ]
     if not data["issues"]:
-        lines.append("  No detected problems in the checks below.")
+        lines.append("  No active incidents or service warnings.")
+    if data.get("compact"):
+        lines.append("  Use --details for diagnostic evidence in this window.")
+    if data["history_issues"]:
+        lines.append("  Window history: " + ", ".join(data["history_issues"]))
+    for record in data["alert_delivery"]:
+        lines.append(
+            f"  Alert {record['fingerprint']}: {record['state']} | last delivery "
+            f"{local_time(record['last_notified_ms'])}"
+        )
     retention = data.get("snapshot_retention")
     if retention:
         lines.append(
@@ -1225,7 +1251,8 @@ def render(data: dict[str, Any]) -> str:
     for issue in data["issues"]:
         lines.append(f"  [{issue}] {ISSUE_HELP[issue]}")
     if any(
-        i.startswith("schedule_refresh") or i == "latest_refresh_failed_or_partial"
+        i.startswith("schedule_refresh")
+        or i in {"schedule_listing_uncertainty", "latest_refresh_failed_or_partial"}
         for i in data["issues"]
     ):
         lines.extend("  " + line for line in refresh_explanation(data))
@@ -1284,6 +1311,13 @@ def render(data: dict[str, Any]) -> str:
             f"    Next 24h: {coverage['displayable']}/{coverage['scheduled']} "
             f"displayable; {coverage['stale']} expired, {coverage['stale_over_30m']} "
             "expired over 30 minutes"
+        )
+    for quote in prices.get("stale_quotes", []):
+        lines.append(
+            f"    Stale price: {cinema_name(quote['cinema_id'])} | "
+            f"{safe_label(quote['title'])} | {local_time(quote['starts_at_ms'])} | "
+            f"{safe_label(quote['reason'] or quote['outcome'])} | "
+            f"next attempt {local_time(quote['next_attempt_ms'])}"
         )
     for error in prices.get("errors", []):
         lines.append(
@@ -1359,16 +1393,11 @@ def render(data: dict[str, Any]) -> str:
             )
     else:
         lines.append("  External heartbeat: no local attempts recorded")
-    active_incidents = [
-        i
-        for i in data.get("seat_incidents", [])
-        if not i["recovery"]
-        and not i.get("expected_cutoff")
-        and not i.get("schedule_changed")
-        and not i.get("verification_pending")
-        and not i.get("tracking_excluded")
-    ]
-    lines.append(f"  Active screening incidents: {len(active_incidents)}")
+    active_count = data["incident_counts"].get("active", 0)
+    lines.append(f"  Active screening incidents: {active_count}")
+    for category, count in sorted(data["incident_counts"].items()):
+        if category != "active":
+            lines.append(f"    {category.replace('_', ' ')}: {count}")
     for incident in data.get("seat_incidents", []):
         if incident.get("tracking_excluded"):
             lines.append(
@@ -1382,7 +1411,7 @@ def render(data: dict[str, Any]) -> str:
                 "Historical attempts retained; no seat recovery claimed."
             )
             continue
-        if incident.get("schedule_changed") or incident.get("verification_pending"):
+        if incident["classification"] in {"schedule_changed", "verification_pending"}:
             label = (
                 "SCHEDULE CHANGED (alert resolved)"
                 if incident.get("schedule_changed")
@@ -1419,12 +1448,16 @@ def render(data: dict[str, Any]) -> str:
         ):
             continue
         lines.append(
-            f"  {'RECOVERED' if recovery else 'UNRESOLVED'}: "
+            f"  {incident['classification'].replace('_', ' ').upper()}: "
             f"{cinema_name(incident.get('cinema_id', 'kinoteka'))} | "
             f"{safe_label(incident['title'])} | screening "
             f"{local_time(incident['starts_at_ms'])}"
         )
-        lines.append("    Failed: " + local_time(incident["first_failure_ms"]))
+        lines.append(
+            f"    {incident['fingerprint']} | {incident['provider']} | "
+            f"{incident['last_outcome']} | first failure "
+            + local_time(incident["first_failure_ms"])
+        )
         lines.append(
             "    Later success: "
             + (local_time(recovery["attempted_at_ms"]) if recovery else "none observed")
@@ -1486,6 +1519,8 @@ def render(data: dict[str, Any]) -> str:
     else:
         lines.append("  Latest refresh: none recorded")
     for scope in refresh["scopes"]:
+        if data.get("compact") and scope["outcome"] in SUCCESSFUL_OUTCOMES:
+            continue
         if scope["outcome"] == "empty_unconfirmed" and scope["previous_count"] == 0:
             lines.append(
                 "      Unknown empty date: informational, not proof of no screenings."
@@ -1510,7 +1545,7 @@ def render(data: dict[str, Any]) -> str:
             "\nCOVERAGE (scheduled checks only; diagnostics excluded)",
             f"  {seats['successful_jobs']}/{seats['windows_finished']} "
             f"finished windows "
-            f"successful | coverage {age(seats['coverage_percent'])}%",
+            f"successful | coverage {coverage_label(seats)}",
             f"  Missed: {seats['missed']} | overdue unfinished: "
             f"{seats['overdue_unfinished']} | future pending: "
             f"{seats['future_pending']}",
@@ -1556,6 +1591,39 @@ def render(data: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def compact_report(data: dict[str, Any]) -> dict[str, Any]:
+    """Summarize for operators without changing the report used for delivery."""
+    evidence = data["evidence"]
+    return {
+        **data,
+        "compact": True,
+        "horizon": {k: v for k, v in data["horizon"].items() if k != "scopes"},
+        "seat_incidents": [
+            {
+                key: value
+                for key, value in i.items()
+                if key not in {"last_diagnostics_json", "last_prestart_success"}
+            }
+            for i in data["seat_incidents"]
+            if i["classification"]
+            in {"active", "retry_pending", "verification_pending"}
+        ],
+        "evidence": {
+            **evidence,
+            "failed_attempts": [],
+            "availability_attempts": [],
+            "omitted_counts": {
+                key: len(evidence[key])
+                for key in ("failed_attempts", "availability_attempts")
+            },
+            "recent_attempts": [
+                {k: v for k, v in row.items() if k != "diagnostics_json"}
+                for row in evidence["recent_attempts"]
+            ],
+        },
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path)
@@ -1563,6 +1631,11 @@ def main() -> None:
         "--hours", type=int, choices=range(1, 169), default=24, metavar="1..168"
     )
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="Include full incident and attempt evidence in the window",
+    )
     args = parser.parse_args()
     try:
         data = report(
@@ -1581,6 +1654,8 @@ def main() -> None:
             "This is a report failure, not evidence that cinema sales closed."
         )
         raise SystemExit(2) from None
+    if not args.details:
+        data = compact_report(data)
     print(json.dumps(data, indent=2) if args.json else render(data))
     raise SystemExit(1 if data["issues"] else 0)
 

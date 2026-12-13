@@ -80,6 +80,10 @@ def test_partial_refresh_with_only_unknown_empty_date_is_informational(engine, t
     assert 'latest_refresh_failed_or_partial' not in data['issues']
     assert 'schedule_refresh_stale' not in data['issues']
     assert data['refresh']['listing_uncertainty_only']
+    from cinema_agg.server.pilot_health import compact_report
+    output = render(compact_report(data))
+    assert "accepted: 1/2 recorded outcomes" in output
+    assert "2026-09-29" in output and "empty_unconfirmed" in output
     # A later stopped collector must still age into a stale-refresh alert.
     old = report(tmp_path/'seats.sqlite3', NOW+8*60*MINUTE)
     assert 'schedule_refresh_stale' in old['issues']
@@ -193,3 +197,11 @@ def test_horizon_retry_keeps_existing_failure_visible(engine, tmp_path):
     save_status(path, dict(status='complete', started_at_ms=NOW,
                           last_success_at_ms=NOW, accepted_scopes=20))
     assert 'horizon_refresh_attention' not in report(path, NOW)['issues']
+
+
+def test_partial_coverage_does_not_display_as_perfect():
+    from cinema_agg.server.pilot_health import coverage_label
+    assert coverage_label(dict(coverage_percent=99.950, successful_jobs=8030,
+                               windows_finished=8034)) == "99.95%"
+    assert coverage_label(dict(coverage_percent=99.999, successful_jobs=99999,
+                               windows_finished=100000)) == ">99.99%"

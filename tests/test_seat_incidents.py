@@ -112,7 +112,7 @@ def test_saved_sales_text_does_not_reclassify_transport_errors():
     assert classify_saved_availability(row)['outcome']=='network_error'
 
 
-def test_poststart_cutoff_without_prestart_counts_remains_open(engine,tmp_path,monkeypatch):
+def test_poststart_without_counts_is_historical_and_not_expected_cutoff(engine,tmp_path,monkeypatch):
     from cinema_agg.server.seat_pilot import PROVIDER_OFFSETS
     monkeypatch.setitem(PROVIDER_OFFSETS,'msi_wisla',(-5,0,5))
     with engine.begin() as db:
@@ -122,7 +122,8 @@ def test_poststart_cutoff_without_prestart_counts_remains_open(engine,tmp_path,m
     observation(engine,NOW+5*MINUTE,'sales_unavailable')
     data=report(tmp_path/'seats.sqlite3',NOW+6*MINUTE)
     assert data['seat_incidents'][0]['expected_cutoff'] is False
-    assert 'seat_incident_open' in data['issues']
+    assert 'seat_incident_open' not in data['issues']
+    assert data['incident_counts'] == {'historical_missing_snapshot': 1}
 
 
 def observation(engine, when, outcome):
@@ -151,7 +152,8 @@ def test_same_screening_recovery_summary_and_recurrence(engine, tmp_path, monkey
     observation(engine, NOW + 5 * MINUTE, "success")
     path = tmp_path / "seats.sqlite3"
     data = report(path, NOW + 6 * MINUTE)
-    assert "seat_errors_in_window" in data["issues"]
+    assert "seat_errors_in_window" in data["history_issues"]
+    assert "seat_errors_in_window" not in data["issues"]
     assert "seat_incident_open" not in data["issues"]
     assert data["seat_incidents"][0]["recovery"]["available"] == 20
     failed = data["evidence"]["failed_attempts"][0]
@@ -196,9 +198,63 @@ def test_other_screening_success_does_not_resolve(engine, tmp_path):
         )
     data = report(tmp_path / "seats.sqlite3", NOW + 6 * MINUTE)
     assert data["seat_incidents"][0]["recovery"] is None
-    assert "seat_incident_open" in data["issues"]
+    assert "seat_incident_open" not in data["issues"]
+    assert data["incident_counts"]["historical_missing_snapshot"] == 1
     detail = "\n".join(job_lines(data["evidence"]["failed_attempts"][0], attempt=True))
     assert "UNRESOLVED:" in detail
+
+
+def test_window_retains_fingerprint_and_does_not_send_age_out(engine, tmp_path, monkeypatch):
+    from cinema_agg.server.pilot_health import compact_report, render
+
+    path = tmp_path / "seats.sqlite3"
+    plan(engine, NOW)
+    observation(engine, NOW, "invalid_data")
+    with engine.begin() as db:
+        db.execute(text("UPDATE seat_jobs SET state='done',retry_at_ms=NULL"))
+    sent = []
+    monkeypatch.setattr(alerts, "send_telegram", lambda m, _: (sent.append(m) or True, None))
+    monkeypatch.setattr(
+        alerts, "report", lambda *a, **k: {**report(*a, **k), "issues": []}
+    )
+    alerts.evaluate_alerts(path, NOW + MINUTE, Settings())
+    assert len(sent) == 1
+    active = report(path, NOW + 2 * MINUTE)
+    assert active["incident_counts"] == {"active": 1}
+    assert "seat_incident_open" in active["issues"]
+    key = active["seat_incidents"][0]["fingerprint"]
+    assert active["alert_delivery"][0]["fingerprint"] == key
+    assert active["alert_delivery"][0]["state"] == "open"
+    assert active["notification_queue"]["queued"] == 0
+    assert key in render(compact_report(active))
+
+    # Even a delayed evaluator must retire the original event without a false clear.
+    later = NOW + 4 * 24 * 60 * MINUTE
+    assert report(path, later)["seat_incidents"][0]["fingerprint"] == key
+    alerts.evaluate_alerts(path, later, Settings())
+    assert len(sent) == 1
+    assert not report(path, later)["seat_incidents"]
+    with engine.connect() as db:
+        assert db.execute(text(
+            "SELECT state,json_extract(evidence,'$.resolution') FROM alert_state"
+        )).one() == ("resolved", "historical_missing_snapshot")
+        assert db.execute(text("SELECT count(*) FROM seat_observations")).scalar() == 1
+
+
+def test_short_window_replays_earlier_failure_for_recent_recovery(engine, tmp_path):
+    from cinema_agg.server.pilot_health import compact_report
+
+    plan(engine, NOW)
+    observation(engine, NOW, "network_error")
+    observation(engine, NOW + 5 * MINUTE, "success")
+    path = tmp_path / "seats.sqlite3"
+    data = report(path, NOW + 63 * MINUTE, hours=1)
+    assert data["incident_counts"] == {"recovered": 1}
+    assert data["seat_incidents"][0]["first_failure_ms"] == NOW
+    assert not compact_report(data)["seat_incidents"]
+    assert data["seat_incidents"][0]["recovery"]
+    assert "seat_incident_open" not in data["issues"]
+    assert not report(path, NOW + 66 * MINUTE, hours=1)["seat_incidents"]
 
 
 def test_notified_failure_recovers_and_failed_recovery_delivery_retries(

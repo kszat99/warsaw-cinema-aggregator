@@ -74,16 +74,20 @@ def test_still_listed_missing_booking_becomes_actionable(engine,tmp_path,monkeyp
 
 
 def test_requests_deduplicate_and_verification_grace_expires(engine,tmp_path):
-    add_arkadia(engine)
+    add_arkadia(engine, start=NOW + 30 * MINUTE)
     plan(engine,NOW)
-    job=claim(engine,NOW,dispatch_group='cinema_city')
+    # Early checks are staggered by up to one minute.
+    now = NOW + MINUTE
+    job=claim(engine,now,dispatch_group='cinema_city')
     finish(engine,job,dict(outcome='screening_missing',http_status=200,
-        available=None,unavailable=None,capacity=None,cooldown_ms=0),NOW+1000)
+        available=None,unavailable=None,capacity=None,cooldown_ms=0),now+1000)
     with engine.begin() as db:
-        request_verification(db,job,NOW+2000)
+        request_verification(db,job,now+2000)
         assert db.execute(text('SELECT count(*) FROM schedule_refresh_requests')).scalar_one()==1
-    data=report(tmp_path/'seats.sqlite3',NOW+16*MINUTE)
+    data=report(tmp_path/'seats.sqlite3',now+16*MINUTE)
+    assert not data['seat_incidents'][0]['verification_pending']
     assert 'seat_incident_open' in data['issues']
+    assert data['incident_counts']['active'] == 1
 
 
 def test_targeted_verification_fetches_single_scope_and_respects_spacing(engine,tmp_path,monkeypatch):

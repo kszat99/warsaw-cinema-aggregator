@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .seat_incidents import classification
 from .seat_providers import cinema_name
 
 
@@ -15,24 +16,9 @@ def label(value: object, limit: int = 90) -> str:
 def current_issue_summary(data: dict[str, Any]) -> list[str]:
     generated = datetime.fromisoformat(data["generated_at"])
     now = int(generated.timestamp() * 1000)
-    active = []
-    for incident in data.get("seat_incidents", []):
-        if any(
-            incident.get(key)
-            for key in (
-                "recovery",
-                "expected_cutoff",
-                "schedule_changed",
-                "verification_pending",
-                "tracking_excluded",
-                "retry_pending",
-            )
-        ):
-            continue
-        # A passed screening cannot regain its missing snapshot. Keep it in
-        # detailed history, not the current actionable screening count.
-        if incident["starts_at_ms"] >= now:
-            active.append(incident)
+    active = [
+        i for i in data.get("seat_incidents", []) if classification(i, now) == "active"
+    ]
     services = [
         issue
         for issue in data.get("issues", [])
@@ -72,7 +58,7 @@ def current_issue_summary(data: dict[str, Any]) -> list[str]:
     if len(active) > 3:
         lines.append(f"Plus {len(active) - 3} other screening incidents.")
     pending = sum(
-        bool(i.get("verification_pending")) and i["starts_at_ms"] >= now
+        classification(i, now) == "verification_pending"
         for i in data.get("seat_incidents", [])
     )
     if pending:

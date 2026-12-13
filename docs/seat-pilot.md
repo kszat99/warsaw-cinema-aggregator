@@ -135,9 +135,10 @@ The shared claim lease prevents overlapping observations. A busy worker can leav
 command without a claimable diagnostic; prefer normal scheduled collection, not repeated
 manual probes. The standalone readiness command above does not write observations.
 
-`cinema-pilot-status` and `cinema-pilot-health` now show the same full report.
-WHY THIS STATUS explains every warning first. All affected jobs and failed scheduled
-attempts in the selected window follow, even when older than the five recent results.
+The Phase B build gives `cinema-pilot-status` and `cinema-pilot-health` the same
+compact default. Use `--details` for the full selected window including failed
+attempts, even when older than the five recent results. The production commands
+gain this flag when the candidate is deployed.
 Records show film, screening/planned/attempted/finished times in Warsaw, delay,
 deadline, result, HTTP status, counts and correlation IDs. Next checks appear last.
 Each failed scheduled attempt also shows its later recovery timestamp and counts,
@@ -155,6 +156,7 @@ Health report (read-only, no cinema requests):
 ```sh
 sudo cinema-pilot-health
 sudo cinema-pilot-health --json
+sudo cinema-pilot-health --details --hours 48 --json
 ```
 
 Defaults to a rolling 24 hours; `--hours 48` expands the window (maximum 168).
@@ -167,8 +169,20 @@ there is no persisted startup baseline to classify them automatically.
 The report flags heartbeat age over two minutes, no complete refresh within seven
 hours, running refresh over ten minutes, and missing/invalid/backups over 26 hours.
 Backup validation is a SQLite quick check, not an independent recovery guarantee.
-Exit codes: 0 healthy, 1 attention (including historical errors in the window),
-2 report unavailable. No jobs due is not an error if heartbeat/refresh/backup are fresh.
+Exit code 0 means no current issues, 1 means attention and 2 means unavailable.
+Missed collection windows still require attention. Recovered attempts and elapsed
+unrecovered screenings alone do not trigger attention in the Phase B build.
+No jobs due is normal if heartbeat, refresh and backup are fresh.
+
+Check `issues` for operational warnings and `history_issues` for past attempt
+errors or elapsed stale sources. The `incident_counts` field includes retries,
+verification, historical gaps, expected cutoffs and recoveries. Match a service
+name or screening fingerprint to `alert_delivery` for the last evaluator state.
+An open, delivered alert does not count towards `notification_queue`. An event
+can change after evaluation. No delivery record may exist until the next run.
+Use `--details` for raw evidence arrays. The compact view gives omitted counts
+and removes diagnostic bodies. Use `ticket_prices.stale_quotes` for venue,
+screening, reason and next attempt even below the aggregate warning threshold.
 The report is on demand. Telegram notifications are evaluated by
 `cinema-pilot-alerts.timer` every 15 minutes; independent external outage monitoring
 is still outstanding. Reports never select/reserve seats or change collection state.
