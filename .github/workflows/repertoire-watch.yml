@@ -1,4 +1,4 @@
-name: Temporary repertoire freshness check
+name: Repertoire freshness check
 run-name: Repertoire ${{ inputs.timer }}
 on:
   workflow_dispatch:
@@ -11,11 +11,11 @@ on:
 permissions:
   actions: write
 concurrency:
-  group: cinema-freshness-${{ inputs.timer }}
+  group: cinema-pages-watch-${{ inputs.timer }}
   cancel-in-progress: false
 jobs:
   check:
-    if: github.ref == 'refs/heads/main' && github.repository == 'kszat99/warsaw-cinema-aggregator' && github.run_number <= 1200
+    if: github.ref == 'refs/heads/main' && github.repository == 'kszat99/warsaw-cinema-aggregator'
     environment: ${{ inputs.timer == 'recovery' && 'cinema-refresh-recovery' || 'cinema-refresh-delay' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -29,9 +29,6 @@ jobs:
           import datetime as dt, json, os, time, urllib.request as http
           parse = dt.datetime.fromisoformat
           now = lambda: dt.datetime.now(dt.timezone.utc)
-          end = parse("2027-01-06T23:00:00+00:00")
-          if now() >= end:
-              raise SystemExit(0)
 
           def actions(path, data=None):
               req = http.Request("https://api.github.com/repos/kszat99/warsaw-cinema-aggregator/actions/" + path,
@@ -56,18 +53,14 @@ jobs:
           if (now() - created).total_seconds() < 60 * (intervals[timer] - 1):
               raise RuntimeError("Missing environment delay, stopping timer")
 
-          def arm(which):
-              if now() + dt.timedelta(minutes=intervals[which]) < end:
-                  trigger("repertoire-watch.yml", timer=which)
-
           # Arm this chain before checking the other one or reading Pages.
           if os.environ["GITHUB_RUN_ATTEMPT"] == "1":
-              arm(timer)
+              trigger("repertoire-watch.yml", timer=timer)
               peer = "primary" if timer == "recovery" else "recovery"
               runs = json.loads(actions("workflows/repertoire-watch.yml/runs?per_page=30"))["workflow_runs"]
               if not any(r["head_branch"] == "main" and r["status"] != "completed"
                          and r["display_title"] == "Repertoire " + peer for r in runs):
-                  arm(peer)
+                  trigger("repertoire-watch.yml", timer=peer)
 
           try:
               with http.urlopen("https://kszat99.github.io/warsaw-cinema-aggregator/v1/availability.json?check=" + run, timeout=15) as page:
@@ -77,4 +70,3 @@ jobs:
               age = float("inf")
           if age > (840 if timer == "primary" else 1800):
               trigger("deploy_committed_data.yml")
-
