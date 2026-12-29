@@ -1,89 +1,69 @@
-name: Deploy Committed Cinema Data
-
+name: Publish cinema snapshots
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
-      - index.html
-      - styles.css
-      - app.js
-      - dist/showtimes.json
-      - dist/poster_cache.json
-      - dist/cinema_health.json
+      - repertuar/**
+      - build_pages.py
       - .github/workflows/deploy_committed_data.yml
+  schedule:
+    - cron: "7,27,47 * * * *"
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
-defaults:
-  run:
-    shell: bash
+concurrency:
+  group: cinema-pages
+  cancel-in-progress: false
 
 jobs:
-  # Separate jobs give the finalized artifact time to become discoverable by
-  # deploy-pages (https://github.com/actions/deploy-pages/issues/451).
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Build site from committed data
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node --check repertuar/main.js
+      - name: Fetch signed-in public snapshots
+        env:
+          FEED_KEY: ${{ secrets.CINEMA_SNAPSHOT_KEY }}
+          FEED_HOST: ${{ secrets.CINEMA_SNAPSHOT_HOST }}
         run: |
-          test -f dist/showtimes.json
-          mkdir -p site/dist
-          cp index.html styles.css app.js site/
-          cp dist/showtimes.json site/dist/
-          if [ -f dist/cinema_health.json ]; then cp dist/cinema_health.json site/dist/; fi
-
-      - name: Setup Pages
-        uses: actions/configure-pages@v6
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -f "$dir/key" "$dir/hosts"' EXIT
+          printf '%s\n' "$FEED_KEY" > "$dir/key"
+          printf '%s\n' "$FEED_HOST" > "$dir/hosts"
+          host=${FEED_HOST%% *}
+          unset FEED_KEY FEED_HOST
+          for attempt in 1 2 3; do
+            fetch() {
+              timeout 30 ssh -T -i "$dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" "cinema-pages@$host" "$1" > "$dir/$1.gz"
+            }
+            if fetch programme && fetch availability && python3 build_pages.py "$dir" site; then
+              chmod -R a+rX site
+              exit 0
+            fi
+            sleep 8
+          done
+          exit 1
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: ./site
-
   deploy:
     needs: build
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout repository for cinema health check
-        uses: actions/checkout@v5
-
-      - name: Deploy to GitHub Pages
+      - uses: actions/deploy-pages@v5
         id: deployment
-        uses: actions/deploy-pages@v5
-
-      - name: Fail if cinema health alerts are active
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          health_path = Path("dist/cinema_health.json")
-          if not health_path.exists():
-              print("No cinema health file found; skipping alert check.")
-              raise SystemExit(0)
-
-          health = json.loads(health_path.read_text(encoding="utf-8"))
-          alerts = health.get("alerts", [])
-          if not alerts:
-              print("Cinema health OK.")
-              raise SystemExit(0)
-
-          print("Cinema health alerts:")
-          for alert in alerts:
-              print(
-                  f"- {alert.get('scope')}: {alert.get('name')} "
-                  f"returned 0 screenings for {alert.get('zero_streak')} consecutive builds"
-              )
-          raise SystemExit(1)
-          PY

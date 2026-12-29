@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pl">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kina Warszawy — Repertuar</title>
+  <link rel="stylesheet" href="style.css" />
+  <link
+    rel="stylesheet"
+    media="print"
+    onload="this.media = 'all'"
+    href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap"
+  />
+  <script type="module" src="main.js"></script>
+  <header>
+    <b>Kina Warszawy</b><strong>Repertuar</strong
+    ><a
+      id="notify"
+      href="https://docs.google.com/forms/d/e/1FAIpQLSdKlRegu__UsMJizDSaJg8ACO3k6HNg14V9G3F-kuQsX1P-gw/viewform"
+      target="_blank"
+      rel="noopener"
+      >Powiadomienia ↗</a
+    ><span id="stamp"></span>
+  </header>
+  <div id="mobile">
+    <button data-panel="venues">Kina ▾</button
+    ><button data-panel="filters">Filtry ▾</button>
+  </div>
+  <main>
+    <aside id="venues">
+      <h3>Kina <button id="allCinemas">Wszystkie</button></h3>
+      <div id="groups"></div>
+    </aside>
+    <div id="center">
+      <nav aria-label="Daty seansów"></nav>
+      <div class="tools">
+        <button id="allDays">Wszystkie dni</button
+        ><span>Możesz wybrać kilka dat.</span>
+        <div id="sort">
+          Seanse: <button data-sort="time" class="on">Najbliższe</button
+          ><button data-sort="price">Najtańsze</button
+          ><button data-sort="room">Najmniej zatłoczone</button>
+        </div>
+      </div>
+      <div id="status" role="status">Pobieranie repertuaru…</div>
+      <button id="retry" hidden onclick="location.reload()">
+        Spróbuj ponownie
+      </button>
+      <script>
+        window.startupTimer = setTimeout(() => {
+          document.querySelector("#status").textContent =
+            "Nie udało się uruchomić repertuaru.";
+          document.querySelector("#retry").hidden = false;
+        }, 15000);
+      </script>
+      <noscript>Włącz JavaScript, aby zobaczyć repertuar.</noscript>
+      <div id="list"></div>
+    </div>
+    <aside id="filters">
+      <h3>Filtry <button id="clear">Wyczyść</button></h3>
+      <input
+        type="search"
+        id="search"
+        placeholder="Szukaj filmu"
+        aria-label="Tytuł, reżyser lub aktor"
+      />
+      <small>Tytuł, reżyser lub aktor</small>
+      <h4>Gatunek</h4>
+      <div id="genres"></div>
+      <button id="more">Pokaż więcej +</button>
+      <div id="ranges"></div>
+      <h4>Format</h4>
+      <div id="formats"></div>
+      <div class="legend">
+        Wolne miejsca / pojemność sali<br /><em class="free">●</em> Ponad
+        75%　<em class="mid">●</em> 51–75%<br /><em class="low">●</em> Połowa
+        lub mniej
+      </div>
+    </aside>
+  </main>
+  <dialog>
+    <button id="close" aria-label="Zamknij">×</button>
+    <div id="detail"></div>
+  </dialog>
+</html>
