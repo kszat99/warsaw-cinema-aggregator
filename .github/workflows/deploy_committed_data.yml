@@ -7,7 +7,7 @@ on:
       - build_pages.py
       - .github/workflows/deploy_committed_data.yml
   schedule:
-    - cron: "7,27,47 * * * *"
+    - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
 
 permissions:
