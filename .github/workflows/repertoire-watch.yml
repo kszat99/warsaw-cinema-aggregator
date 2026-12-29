@@ -1,26 +1,35 @@
 name: Temporary repertoire freshness check
-on: workflow_dispatch
+run-name: Repertoire ${{ inputs.timer }}
+on:
+  workflow_dispatch:
+    inputs:
+      timer:
+        type: choice
+        options: [primary, recovery]
+        default: primary
+        required: true
 permissions:
   actions: write
 concurrency:
-  group: cinema-freshness
+  group: cinema-freshness-${{ inputs.timer }}
   cancel-in-progress: false
 jobs:
   check:
-    if: github.ref == 'refs/heads/main' && github.repository == 'kszat99/warsaw-cinema-aggregator' && github.run_number <= 672
-    environment: ${{ github.run_number == 1 && 'cinema-refresh-test' || 'cinema-refresh-delay' }}
+    if: github.ref == 'refs/heads/main' && github.repository == 'kszat99/warsaw-cinema-aggregator' && github.run_number <= 1200
+    environment: ${{ inputs.timer == 'recovery' && 'cinema-refresh-recovery' || 'cinema-refresh-delay' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - name: Check public freshness and arm next delayed check
         env:
+          TIMER: ${{ inputs.timer }}
           GH_TOKEN: ${{ github.token }}
         shell: python
         run: |
           import datetime as dt, json, os, time, urllib.request as http
           parse = dt.datetime.fromisoformat
           now = lambda: dt.datetime.now(dt.timezone.utc)
-          end = parse("2027-01-05T20:05:00+00:00")
+          end = parse("2027-01-06T23:00:00+00:00")
           if now() >= end:
               raise SystemExit(0)
 
@@ -36,17 +45,29 @@ jobs:
                           raise
                       time.sleep(4)
 
-          def trigger(file):
+          def trigger(file, **inputs):
               print("Dispatching", file)
-              actions("workflows/" + file + "/dispatches", b'{"ref":"main"}')
+              actions("workflows/" + file + "/dispatches", json.dumps(dict(ref="main", inputs=inputs)).encode())
 
           run = os.environ["GITHUB_RUN_ID"]
-          first = os.environ["GITHUB_RUN_NUMBER"] == "1"
+          timer = os.environ["TIMER"]
+          intervals = {"primary": 15, "recovery": 45}
           created = parse(json.loads(actions("runs/" + run))["created_at"])
-          if (now() - created).total_seconds() < (90 if first else 840):
+          if (now() - created).total_seconds() < 60 * (intervals[timer] - 1):
               raise RuntimeError("Missing environment delay, stopping timer")
-          if now() + dt.timedelta(minutes=15) < end and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
-              trigger("repertoire-watch.yml")
+
+          def arm(which):
+              if now() + dt.timedelta(minutes=intervals[which]) < end:
+                  trigger("repertoire-watch.yml", timer=which)
+
+          # Arm this chain before checking the other one or reading Pages.
+          if os.environ["GITHUB_RUN_ATTEMPT"] == "1":
+              arm(timer)
+              peer = "primary" if timer == "recovery" else "recovery"
+              runs = json.loads(actions("workflows/repertoire-watch.yml/runs?per_page=30"))["workflow_runs"]
+              if not any(r["head_branch"] == "main" and r["status"] != "completed"
+                         and r["display_title"] == "Repertoire " + peer for r in runs):
+                  arm(peer)
 
           try:
               with http.urlopen("https://kszat99.github.io/warsaw-cinema-aggregator/v1/availability.json?check=" + run, timeout=15) as page:
@@ -54,6 +75,6 @@ jobs:
               print("Snapshot age in seconds", age)
           except (OSError, ValueError, KeyError, TypeError):
               age = float("inf")
-          if first or age > 1080:
+          if age > (840 if timer == "primary" else 1800):
               trigger("deploy_committed_data.yml")
 
