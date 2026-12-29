@@ -1,0 +1,59 @@
+name: Temporary repertoire freshness check
+on: workflow_dispatch
+permissions:
+  actions: write
+concurrency:
+  group: cinema-freshness
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kszat99/warsaw-cinema-aggregator' && github.run_number <= 672
+    environment: ${{ github.run_number == 1 && 'cinema-refresh-test' || 'cinema-refresh-delay' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public freshness and arm next delayed check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import datetime as dt, json, os, time, urllib.request as http
+          parse = dt.datetime.fromisoformat
+          now = lambda: dt.datetime.now(dt.timezone.utc)
+          end = parse("2027-01-05T20:05:00+00:00")
+          if now() >= end:
+              raise SystemExit(0)
+
+          def actions(path, data=None):
+              req = http.Request("https://api.github.com/repos/kszat99/warsaw-cinema-aggregator/actions/" + path,
+                  headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]}, data=data)
+              for attempt in range(3):
+                  try:
+                      with http.urlopen(req, timeout=12) as res:
+                          return res.read()
+                  except OSError:
+                      if attempt == 2:
+                          raise
+                      time.sleep(4)
+
+          def trigger(file):
+              print("Dispatching", file)
+              actions("workflows/" + file + "/dispatches", b'{"ref":"main"}')
+
+          run = os.environ["GITHUB_RUN_ID"]
+          first = os.environ["GITHUB_RUN_NUMBER"] == "1"
+          created = parse(json.loads(actions("runs/" + run))["created_at"])
+          if (now() - created).total_seconds() < (90 if first else 840):
+              raise RuntimeError("Missing environment delay, stopping timer")
+          if now() + dt.timedelta(minutes=15) < end and os.environ["GITHUB_RUN_ATTEMPT"] == "1":
+              trigger("repertoire-watch.yml")
+
+          try:
+              with http.urlopen("https://kszat99.github.io/warsaw-cinema-aggregator/v1/availability.json?check=" + run, timeout=15) as page:
+                  age = (now() - parse(json.load(page)["as_of"])).total_seconds()
+              print("Snapshot age in seconds", age)
+          except (OSError, ValueError, KeyError, TypeError):
+              age = float("inf")
+          if first or age > 1080:
+              trigger("deploy_committed_data.yml")
+
